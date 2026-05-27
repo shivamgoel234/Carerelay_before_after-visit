@@ -1,0 +1,55 @@
+﻿src/components/patient/ChatMessageBubble/ChatMessageBubble.tsx(28,47): error TS2322: Type '{ name: string; size: "sm"; className: string; }' is not assignable to type 'IntrinsicAttributes & AvatarProps'.
+  Property 'className' does not exist on type 'IntrinsicAttributes & AvatarProps'.
+src/components/patient/ChatMessageBubble/ChatMessageBubble.tsx(34,31): error TS2345: Argument of type 'string | Date' is not assignable to parameter of type 'string'.
+  Type 'Date' is not assignable to type 'string'.
+src/components/patient/ChatMessageBubble/index.ts(3,15): error TS2724: '"./ChatMessageBubble"' has no exported member named 'ChatMessageBubbleProps'. Did you mean 'ChatMessageBubble'?
+src/components/patient/DailyProgressCard/index.ts(3,15): error TS2724: '"./DailyProgressCard"' has no exported member named 'DailyProgressCardProps'. Did you mean 'DailyProgressCard'?
+src/components/patient/TaskCard/index.ts(3,15): error TS2459: Module '"./TaskCard"' declares 'TaskCardProps' locally, but it is not exported.
+src/components/patient/TaskCard/TaskCard.tsx(27,21): error TS18048: 'task.dueDate' is possibly 'undefined'.
+src/components/patient/TaskCard/TaskCard.tsx(42,56): error TS2322: Type '{ bg: string; icon: string; border: string; }' is not assignable to type 'BackgroundColor | undefined'.
+src/components/patient/TaskCard/TaskCard.tsx(42,105): error TS2554: Expected 1 arguments, but got 2.
+src/components/patient/TaskCard/TaskCard.tsx(59,65): error TS2345: Argument of type 'string | Date | undefined' is not assignable to parameter of type 'string'.
+  Type 'undefined' is not assignable to type 'string'.
+src/components/ui/Avatar/index.ts(3,15): error TS2614: Module '"./Avatar"' has no exported member 'AvatarProps'. Did you mean to use 'import AvatarProps from "./Avatar"' instead?
+src/components/ui/Badge/index.ts(3,15): error TS2614: Module '"./Badge"' has no exported member 'BadgeProps'. Did you mean to use 'import BadgeProps from "./Badge"' instead?
+src/components/ui/Button/Button.tsx(44,8): error TS2322: Type '{ children: (false | "" | 0 | 0n | Element | null | undefined)[]; form?: string | undefined; formAction?: string | ((formData: FormData) => void | Promise<void>) | undefined; ... 288 more ...; variants: Variants; }' is not assignable to type 'Omit<HTMLMotionProps<"button">, "ref">'.
+  Types of property 'onAnimationStart' are incompatible.
+    Type 'AnimationEventHandler<HTMLButtonElement> | undefined' is not assignable to type '((definition: AnimationDefinition) => void) | undefined'.
+      Type 'AnimationEventHandler<HTMLButtonElement>' is not assignable to type '(definition: AnimationDefinition) => void'.
+        Types of parameters 'event' and 'definition' are incompatible.
+          Type 'AnimationDefinition' is not assignable to type 'AnimationEvent<HTMLButtonElement>'.
+            Type 'string' is not assignable to type 'AnimationEvent<HTMLButtonElement>'.
+src/components/ui/Card/index.ts(3,15): error TS2614: Module '"./Card"' has no exported member 'CardProps'. Did you mean to use 'import CardProps from "./Card"' instead?
+src/components/ui/EmptyState/index.ts(1,8): error TS2613: Module '"C:/Users/ADMIN/OneDrive/Desktop/POSTVISIT/carerelay-app/src/components/ui/EmptyState/EmptyState"' has no default export. Did you mean to use 'import { EmptyState } from "C:/Users/ADMIN/OneDrive/Desktop/POSTVISIT/carerelay-app/src/components/ui/EmptyState/EmptyState"' instead?
+src/components/ui/EmptyState/index.ts(3,15): error TS2724: '"./EmptyState"' has no exported member named 'EmptyStateProps'. Did you mean 'EmptyState'?
+src/components/ui/Modal/index.ts(3,15): error TS2614: Module '"./Modal"' has no exported member 'ModalProps'. Did you mean to use 'import ModalProps from "./Modal"' instead?
+src/components/ui/ProgressBar/index.ts(3,15): error TS2724: '"./ProgressBar"' has no exported member named 'ProgressBarProps'. Did you mean 'ProgressBar'?
+src/components/ui/Toggle/index.ts(1,8): error TS2613: Module '"C:/Users/ADMIN/OneDrive/Desktop/POSTVISIT/carerelay-app/src/components/ui/Toggle/Toggle"' has no default export. Did you mean to use 'import { Toggle } from "C:/Users/ADMIN/OneDrive/Desktop/POSTVISIT/carerelay-app/src/components/ui/Toggle/Toggle"' instead?
+src/components/ui/Toggle/index.ts(3,15): error TS2459: Module '"./Toggle"' declares 'ToggleProps' locally, but it is not exported.
+src/components/ui/Toggle/Toggle.tsx(36,11): error TS2322: Type '{ type: string; stiffness: number; damping: number; }' is not assignable to type 'Transition<any> | undefined'.
+  Type '{ type: string; stiffness: number; damping: number; }' is not assignable to type 'TransitionWithValueOverrides<any>'.
+    Type '{ type: string; stiffness: number; damping: number; }' is not assignable to type 'ValueAnimationTransition<any>'.
+      Types of property 'type' are incompatible.
+        Type 'string' is not assignable to type 'AnimationGeneratorType | undefined'.
+src/screens/doctor/Escalations/Escalations.tsx(56,62): error TS2339: Property 'title' does not exist on type 'Escalation'.
+src/screens/doctor/Inbox/Inbox.tsx(75,63): error TS2345: Argument of type 'Date' is not assignable to parameter of type 'string'.
+src/screens/doctor/PatientPortfolio/PatientPortfolio.tsx(80,52): error TS2339: Property 'adherence' does not exist on type 'Patient'.
+src/screens/doctor/PatientPortfolio/PatientPortfolio.tsx(83,36): error TS2339: Property 'adherence' does not exist on type 'Patient'.
+src/screens/doctor/PatientPortfolio/PatientPortfolio.tsx(86,33): error TS2345: Argument of type 'string | undefined' is not assignable to parameter of type 'string'.
+  Type 'undefined' is not assignable to type 'string'.
+src/screens/doctor/PatientPortfolio/PatientPortfolio.tsx(88,43): error TS2339: Property 'status' does not exist on type 'Patient'.
+src/screens/doctor/PatientPortfolio/PatientPortfolio.tsx(89,30): error TS2339: Property 'status' does not exist on type 'Patient'.
+src/screens/patient/Home/Home.tsx(22,31): error TS2769: No overload matches this call.
+  Overload 1 of 4, '(value: string | number | Date): Date', gave the following error.
+    Argument of type 'string | Date | undefined' is not assignable to parameter of type 'string | number | Date'.
+      Type 'undefined' is not assignable to type 'string | number | Date'.
+  Overload 2 of 4, '(value: string | number): Date', gave the following error.
+    Argument of type 'string | Date | undefined' is not assignable to parameter of type 'string | number'.
+      Type 'undefined' is not assignable to type 'string | number'.
+src/screens/patient/TaskDetail/TaskDetail.tsx(32,57): error TS2554: Expected 1 arguments, but got 2.
+src/screens/patient/TaskDetail/TaskDetail.tsx(52,58): error TS2322: Type '{ bg: string; icon: string; border: string; }' is not assignable to type 'BackgroundColor | undefined'.
+src/screens/patient/TaskDetail/TaskDetail.tsx(52,107): error TS2554: Expected 1 arguments, but got 2.
+src/screens/patient/TaskDetail/TaskDetail.tsx(53,28): error TS2322: Type '{ bg: string; icon: string; border: string; }' is not assignable to type 'Color | undefined'.
+src/screens/patient/TaskDetail/TaskDetail.tsx(65,62): error TS2345: Argument of type 'string | Date | undefined' is not assignable to parameter of type 'string'.
+  Type 'undefined' is not assignable to type 'string'.
+src/screens/patient/TaskDetail/TaskDetail.tsx(96,57): error TS2551: Property 'doctor' does not exist on type 'Visit'. Did you mean 'doctorId'?

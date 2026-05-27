@@ -1,0 +1,21 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+
+# Dependency directories
+node_modules/
+
+# Environment Variables
+.env
+.env.*
+!.env.example
+
+# Build output
+dist/
+build/
+
+# Editor files
+.vscode/
+.idea/
+.DS_Store
