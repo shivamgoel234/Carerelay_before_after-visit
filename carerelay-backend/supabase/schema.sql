@@ -131,11 +131,15 @@ create table public.escalations (
   severity          text check (severity in ('critical', 'high', 'medium', 'low')),
   type              text,
   message           text,
-  triggered_by      text check (triggered_by in ('chat', 'task_overdue', 'safety_tripwire')),
+  triggered_by      text check (triggered_by in ('chat', 'task_overdue', 'safety_tripwire', 'abnormal_vital', 'document_shared')),
   chat_message_id   uuid,
+  status            text default 'open' check (status in ('open', 'acknowledged', 'resolved', 'dismissed')),
   acknowledged      boolean default false,
   acknowledged_by   uuid,
   acknowledged_at   timestamptz,
+  resolved_at       timestamptz,
+  resolved_by       uuid references public.doctors(id),
+  resolution_note   text,
   note              text,  -- Doctor's acknowledgment note (was missing from original schema)
   created_at        timestamptz default now()
 );
@@ -182,6 +186,10 @@ create table public.documents (
   ai_summary      text,
   linked_task_id  uuid references public.tasks(id),
   status          text default 'processing' check (status in ('processing', 'complete', 'linked')),
+  shared_at       timestamptz,
+  review_status   text default 'private' check (review_status in ('private', 'shared', 'reviewed')),
+  reviewed_by     uuid references public.doctors(id),
+  review_note     text,
   uploaded_at     timestamptz default now()
 );
 alter table public.documents enable row level security;

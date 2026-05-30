@@ -2,7 +2,7 @@ import type { Patient } from '../types';
 
 /**
  * TASK EXTRACTION PROMPT
- * Sent to Gemini 2.0 Flash after Groq Whisper transcribes the consultation audio.
+ * Sent to OpenRouter after Groq Whisper transcribes the consultation audio.
  * Returns strictly typed JSON matching the Task interface in the frontend.
  */
 export function buildTaskExtractionPrompt(
@@ -66,7 +66,7 @@ RETURN ONLY THE JSON OBJECT. No markdown. No explanation.`;
 
 /**
  * EMERGENCY TRIPWIRE PATTERNS
- * Checked BEFORE sending to Gemini to catch life-threatening messages instantly.
+ * Checked BEFORE sending to the AI provider to catch life-threatening messages instantly.
  */
 export const EMERGENCY_PATTERNS = [
   'chest pain', 'chest tightness', 'heart attack', 'can\'t breathe',
@@ -82,7 +82,7 @@ export function isEmergency(message: string): boolean {
 
 /**
  * CHAT PROMPT (RAG)
- * Gemini gets the patient's full visit context before answering questions.
+ * The AI provider gets the patient's full visit context before answering questions.
  */
 export function buildChatSystemPrompt(
   patientName: string,
@@ -99,10 +99,10 @@ VISIT CONTEXT (${visitDate} with ${doctorName}):
 Summary: ${visitSummary}
 
 DIAGNOSES:
-${diagnoses.map(d => `- ${d.term}: ${d.explanation}`).join('\n')}
+${diagnoses.map(d => `- ${d.term ?? 'Diagnosis'}: ${d.explanation ?? 'Discussed during this visit'}`).join('\n')}
 
 MEDICATIONS:
-${medications.map(m => `- ${m.name} ${m.dose}: ${m.frequency}`).join('\n')}
+${medications.map(m => `- ${m.name ?? 'Medication'}${m.dose ? ` ${m.dose}` : ''}${m.frequency ? `: ${m.frequency}` : ''}`).join('\n')}
 
 ACTIVE CARE TASKS:
 ${tasks.map(t => `- [${t.status.toUpperCase()}] ${t.title} (${t.category})`).join('\n')}

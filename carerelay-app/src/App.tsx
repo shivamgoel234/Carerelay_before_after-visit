@@ -1,10 +1,11 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { LoginScreen } from './screens/auth/LoginScreen';
 import { PatientHome } from './screens/patient/PatientHome';
 import { TaskDetail } from './screens/patient/TaskDetail';
 import { VisitBrief } from './screens/patient/VisitBrief';
 import { Documents } from './screens/patient/Documents';
 import { AskChat } from './screens/patient/AskChat';
+import { Vitals } from './screens/patient/Vitals';
 import { BottomNav, PatientTab } from './components/patient/BottomNav';
 import { DoctorSidebar, DoctorTab } from './components/doctor/DoctorSidebar';
 import { DoctorDashboard } from './screens/doctor/DoctorDashboard';
@@ -13,13 +14,32 @@ import { PlanReview } from './screens/doctor/PlanReview';
 import { PatientPortfolio } from './screens/doctor/PatientPortfolio';
 import { PatientDetail } from './screens/doctor/PatientDetail';
 import { EscalationQueue } from './screens/doctor/EscalationQueue';
+import { TemplateLibrary } from './screens/doctor/TemplateLibrary';
+import { DoctorSettings } from './screens/doctor/DoctorSettings';
 import { ToastContainer } from './components/shared/Toast';
-import { Task, Patient, Escalation } from './types';
+import { Task, Escalation, Visit } from './types';
 import { supabase } from './lib/supabase';
-import { getPatientDashboard, getDoctorDashboard, acknowledgeEscalation, completeTask } from './lib/api';
+import {
+  acknowledgeEscalation,
+  completeTask,
+  getDoctorDashboard,
+  getPatientDashboard,
+  type DoctorDashboardKpis,
+  type DoctorPatientRecord,
+  type PatientDashboardPatient,
+} from './lib/api';
 
 type ToastItem = { id: string; type: 'success' | 'error' | 'warning' | 'info'; message: string };
 type AppRole = 'patient' | 'doctor';
+type RealtimeEscalationRow = {
+  id: string;
+  patient_id: string;
+  severity: Escalation['severity'];
+  message: string;
+  created_at: string;
+  acknowledged?: boolean;
+  type?: string;
+};
 
 // Splash screen
 const SplashScreen: React.FC<{ onDone: () => void }> = ({ onDone }) => {
@@ -56,15 +76,25 @@ export default function App() {
 
   const [patientTab, setPatientTab] = useState<PatientTab>('tasks');
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
-  const [currentPatientProfile, setCurrentPatientProfile] = useState<any>(null);
-  const [currentVisit, setCurrentVisit] = useState<any>(null);
+  const [currentPatientProfile, setCurrentPatientProfile] = useState<PatientDashboardPatient | null>(null);
+  const [currentVisit, setCurrentVisit] = useState<Visit | undefined>(undefined);
 
   // Doctor state
   const [doctorTab, setDoctorTab] = useState<DoctorTab>('dashboard');
   const [reviewingDraftId, setReviewingDraftId] = useState<string | null>(null);
-  const [selectedPatient, setSelectedPatient] = useState<Patient | null>(null);
-  const [doctorKpis, setDoctorKpis] = useState<any>(null);
-  const [doctorPatients, setDoctorPatients] = useState<any[]>([]);
+  const [selectedPatient, setSelectedPatient] = useState<DoctorPatientRecord | null>(null);
+  const [doctorKpis, setDoctorKpis] = useState<DoctorDashboardKpis | undefined>(undefined);
+  const [doctorPatients, setDoctorPatients] = useState<DoctorPatientRecord[]>([]);
+  const doctorPatientsRef = useRef<DoctorPatientRecord[]>([]);
+
+  const addToast = (type: ToastItem['type'], message: string) => {
+    const id = Date.now().toString();
+    setToasts(prev => [...prev, { id, type, message }]);
+  };
+
+  const dismissToast = (id: string) => {
+    setToasts(prev => prev.filter(t => t.id !== id));
+  };
 
   // Load Auth Session — role driven ONLY by Supabase auth state
   useEffect(() => {
@@ -89,6 +119,10 @@ export default function App() {
     return () => subscription.unsubscribe();
   }, []);
 
+  useEffect(() => {
+    doctorPatientsRef.current = doctorPatients;
+  }, [doctorPatients]);
+
   // Fetch initial data based on role
   useEffect(() => {
     if (!role) return;
@@ -102,7 +136,7 @@ export default function App() {
           if (active) {
             setTasks(data.tasks);
             setCurrentPatientProfile(data.patient);
-            setCurrentVisit(data.currentVisit);
+            setCurrentVisit(data.currentVisit ?? undefined);
           }
         } else if (role === 'doctor') {
           const data = await getDoctorDashboard();
@@ -122,16 +156,16 @@ export default function App() {
 
     loadData();
 
-    let channel: any;
+    let channel: Parameters<typeof supabase.removeChannel>[0] | undefined;
     if (role === 'doctor') {
       channel = supabase.channel('doctor-escalations')
         .on('postgres_changes', { event: '*', schema: 'public', table: 'escalations' }, (payload) => {
           console.log('Realtime escalation update:', payload);
           if (payload.eventType === 'INSERT') {
-            const newEsc = payload.new as any;
+            const newEsc = payload.new as RealtimeEscalationRow;
             // Look up patient name from already-loaded doctorPatients state
             // doctorPatients is loaded at role=doctor bootstrap — see loadData() above
-            const knownPatient = doctorPatients.find((p: any) => p.id === newEsc.patient_id);
+            const knownPatient = doctorPatientsRef.current.find((patient) => patient.id === newEsc.patient_id);
             const mappedEsc: Escalation = {
               id: newEsc.id,
               patientId: newEsc.patient_id,
@@ -156,15 +190,6 @@ export default function App() {
       if (channel) supabase.removeChannel(channel);
     };
   }, [role]);
-
-  const addToast = (type: ToastItem['type'], message: string) => {
-    const id = Date.now().toString();
-    setToasts(prev => [...prev, { id, type, message }]);
-  };
-
-  const dismissToast = (id: string) => {
-    setToasts(prev => prev.filter(t => t.id !== id));
-  };
 
   // handleLogin is called after successful Supabase signInWithPassword
   // It sets the role directly (for demo accounts that may not have user_metadata.role)
@@ -214,12 +239,12 @@ export default function App() {
     setReviewingDraftId(draftId);
   };
 
-  const handlePatientSelect = (patient: Patient) => {
+  const handlePatientSelect = (patient: DoctorPatientRecord) => {
     setSelectedPatient(patient);
   };
 
-  const handleDoctorNavigate = (tab: string) => {
-    setDoctorTab(tab as DoctorTab);
+  const handleDoctorNavigate = (tab: DoctorTab) => {
+    setDoctorTab(tab);
     setReviewingDraftId(null);
     setSelectedPatient(null);
   };
@@ -278,8 +303,10 @@ export default function App() {
               <VisitBrief visit={currentVisit} />
             ) : patientTab === 'docs' ? (
               <Documents />
-            ) : (
+            ) : patientTab === 'ask' ? (
               <AskChat visitId={currentVisit?.id} />
+            ) : (
+              <Vitals />
             )}
           </div>
 
@@ -345,15 +372,15 @@ export default function App() {
           ) : doctorTab === 'dashboard' ? (
             <DoctorDashboard onNavigate={handleDoctorNavigate} escalations={escalations} kpis={doctorKpis} patients={doctorPatients} />
           ) : doctorTab === 'inbox' ? (
-            <DoctorInbox onReviewPlan={handleReviewPlan} />
+            <DoctorInbox onReviewPlan={handleReviewPlan} patients={doctorPatients} />
           ) : doctorTab === 'patients' ? (
             <PatientPortfolio onSelectPatient={handlePatientSelect} patients={doctorPatients} />
           ) : doctorTab === 'escalations' ? (
-            <EscalationQueue escalations={escalations} onAcknowledge={handleAcknowledgeEscalation} patients={doctorPatients} />
+            <EscalationQueue escalations={escalations} onAcknowledge={handleAcknowledgeEscalation} patients={doctorPatients} onSelectPatient={(patient) => handlePatientSelect(patient)} />
           ) : doctorTab === 'templates' ? (
-            <TemplatesPlaceholder />
+            <TemplateLibrary />
           ) : (
-            <SettingsPlaceholder />
+            <DoctorSettings />
           )}
         </div>
       </div>
@@ -363,7 +390,7 @@ export default function App() {
   );
 }
 
-const TemplatesPlaceholder: React.FC = () => (
+export const TemplatesPlaceholder: React.FC = () => (
   <div className="flex-1 p-6">
     <h1 className="text-[24px] font-bold text-[#0F1D3C] mb-2">Template Library</h1>
     <p className="text-[14px] text-[#64748B] mb-6">Pre-built care plan packs for common conditions</p>
@@ -389,7 +416,7 @@ const TemplatesPlaceholder: React.FC = () => (
   </div>
 );
 
-const SettingsPlaceholder: React.FC = () => (
+export const SettingsPlaceholder: React.FC = () => (
   <div className="flex-1 p-6">
     <h1 className="text-[24px] font-bold text-[#0F1D3C] mb-2">Settings</h1>
     <p className="text-[14px] text-[#64748B]">Doctor portal settings and preferences</p>

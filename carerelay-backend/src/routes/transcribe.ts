@@ -3,14 +3,13 @@ import multer from 'multer';
 import { v4 as uuidv4 } from 'uuid';
 import { AuthRequest, authenticate, requireDoctor, getDoctorId } from '../middleware/auth';
 import { transcribeAudio } from '../lib/groq';
-import { geminiPro } from '../lib/gemini';
+import { openRouterJson } from '../lib/openrouter';
 import { buildTaskExtractionPrompt } from '../prompts';
 import { supabase } from '../lib/supabase';
 import type { ExtractionResult, ExtractedTask } from '../types';
 
 const router = Router();
 
-// Multer: Accept audio files up to 25MB in memory (Groq limit is 25MB)
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 25 * 1024 * 1024 },
@@ -21,17 +20,6 @@ const upload = multer({
   },
 });
 
-/**
- * POST /api/transcribe
- * Accepts: multipart/form-data { audio: File, patient_id: string }
- * Returns: { visit_id, transcript, task_count, confidence }
- *
- * Full pipeline:
- *   1. Upload raw audio to Supabase Storage
- *   2. Transcribe with Groq Whisper large-v3
- *   3. Extract tasks with Gemini 2.0 Flash
- *   4. Save visit + tasks to DB as draft
- */
 router.post(
   '/transcribe',
   authenticate,
@@ -50,7 +38,6 @@ router.post(
         return;
       }
 
-      // 1. Fetch patient details for AI context
       const { data: patient, error: patientError } = await supabase
         .from('patients')
         .select('*')
@@ -68,8 +55,8 @@ router.post(
         return;
       }
 
-      // 2. Upload audio to Supabase Storage
-      const audioPath = `recordings/${patient_id}/${uuidv4()}.mp3`;
+      const audioPath = `recordings/${patient_id}/${uuidv4()}.${extensionForMime(req.file.mimetype)}`;
+      await ensureBucket('carerelay-audio');
       const { error: storageError } = await supabase.storage
         .from('carerelay-audio')
         .upload(audioPath, req.file.buffer, {
@@ -78,11 +65,9 @@ router.post(
         });
 
       if (storageError) {
-        console.error('Storage upload error:', storageError);
-        // Non-fatal: continue without storage URL
+        console.error('[Transcribe] Storage upload error:', storageError);
       }
 
-      // 3. Create visit record (status: processing)
       const visitId = uuidv4();
       await supabase.from('visits').insert({
         id: visitId,
@@ -95,7 +80,6 @@ router.post(
         created_at: new Date().toISOString(),
       });
 
-      // 4. Transcribe with Groq Whisper large-v3
       console.log(`[Groq] Transcribing ${req.file.originalname} (${req.file.size} bytes)...`);
       const transcript = await transcribeAudio(
         req.file.buffer,
@@ -104,31 +88,25 @@ router.post(
       );
       console.log(`[Groq] Transcript length: ${transcript.length} chars`);
 
-      // 5. Extract tasks with Gemini 2.0 Flash
-      console.log('[Gemini] Extracting tasks from transcript...');
+      console.log('[OpenRouter] Extracting tasks from transcript...');
       const prompt = buildTaskExtractionPrompt(transcript, patient);
-      const geminiResult = await geminiPro.generateContent(prompt);
-      const rawJson = geminiResult.response.text();
-
       let extracted: ExtractionResult;
       try {
-        extracted = JSON.parse(rawJson);
-      } catch (parseError) {
-        console.error('[Gemini] Failed to parse JSON response:', rawJson);
-        res.status(500).json({ error: 'AI task extraction failed — invalid JSON response' });
-        return;
+        const rawJson = await openRouterJson(prompt, { temperature: 0.1, maxTokens: 3200 });
+        extracted = parseExtractionResponse(rawJson);
+      } catch (extractionError) {
+        console.error('[OpenRouter] Task extraction failed, creating reviewable fallback draft:', extractionError);
+        extracted = buildFallbackExtraction(transcript);
       }
 
-      // 6. Update visit with transcript + summary + diagnoses
       await supabase.from('visits').update({
         transcript,
         summary: extracted.summary,
         diagnoses: extracted.diagnoses,
         status: 'draft',
-        duration_seconds: Math.round(req.file.size / 16000), // rough estimate
+        duration_seconds: Math.max(1, Math.round(req.file.size / 16000)),
       }).eq('id', visitId);
 
-      // 7. Insert extracted tasks as drafts
       const taskRows = extracted.tasks.map((t: ExtractedTask) => ({
         id: uuidv4(),
         visit_id: visitId,
@@ -152,10 +130,11 @@ router.post(
         created_at: new Date().toISOString(),
       }));
 
-      await supabase.from('tasks').insert(taskRows);
+      if (taskRows.length > 0) {
+        await supabase.from('tasks').insert(taskRows);
+      }
 
-      // 8. Respond to the doctor
-      const avgConfidence = extracted.tasks.reduce((sum, t) => sum + (t.confidence ?? 0.9), 0) / extracted.tasks.length;
+      const avgConfidence = extracted.tasks.reduce((sum, t) => sum + (t.confidence ?? 0.9), 0) / Math.max(extracted.tasks.length, 1);
 
       res.json({
         visit_id: visitId,
@@ -164,12 +143,71 @@ router.post(
         transcript_length: transcript.length,
         summary: extracted.summary,
       });
-
     } catch (err) {
       console.error('[POST /transcribe] Error:', err);
       res.status(500).json({ error: 'Internal server error during transcription pipeline' });
     }
   }
 );
+
+function parseExtractionResponse(raw: string): ExtractionResult {
+  const cleaned = raw.trim()
+    .replace(/^```json\s*/i, '')
+    .replace(/^```\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  return JSON.parse(cleaned) as ExtractionResult;
+}
+
+function buildFallbackExtraction(transcript: string): ExtractionResult {
+  const shortTranscript = transcript.trim().replace(/\s+/g, ' ');
+  return {
+    summary: shortTranscript
+      ? `AI extraction needs doctor review. Transcript captured: ${shortTranscript.slice(0, 280)}${shortTranscript.length > 280 ? '...' : ''}`
+      : 'Recording was captured, but no clear transcript was produced. Please review the audio and add tasks manually.',
+    diagnoses: [],
+    tasks: [
+      {
+        title: 'Review visit transcript and confirm care plan',
+        description: 'Review the captured conversation and add or edit the patient tasks before sending the plan.',
+        category: 'documentation',
+        priority: 'P2',
+        dueDate: 'Today',
+        dueWindow: 'Today',
+        recurring: false,
+        recurringFrequency: undefined,
+        whyItMatters: 'The patient should only receive tasks after the doctor confirms the plan.',
+        howTo: ['Open this draft', 'Review the transcript summary', 'Add, edit, approve, or reject tasks'],
+        doctorNote: 'Automatic task extraction was unavailable for this recording.',
+        sourceQuote: shortTranscript.slice(0, 180) || 'No transcript available',
+        sourceTimestamp: '00:00',
+        confidence: 0.45,
+        aiExtracted: true,
+      },
+    ],
+  };
+}
+
+function extensionForMime(mimeType: string): string {
+  if (mimeType.includes('webm')) return 'webm';
+  if (mimeType.includes('ogg')) return 'ogg';
+  if (mimeType.includes('wav')) return 'wav';
+  if (mimeType.includes('mp4')) return 'm4a';
+  return 'mp3';
+}
+
+async function ensureBucket(bucketName: string): Promise<void> {
+  const { error: getError } = await supabase.storage.getBucket(bucketName);
+  if (!getError) return;
+
+  const { error: createError } = await supabase.storage.createBucket(bucketName, {
+    public: false,
+    fileSizeLimit: 25 * 1024 * 1024,
+  });
+
+  if (createError && !String(createError.message).toLowerCase().includes('already exists')) {
+    console.error(`[Transcribe] Could not create storage bucket ${bucketName}:`, createError);
+  }
+}
 
 export { router as transcribeRouter };

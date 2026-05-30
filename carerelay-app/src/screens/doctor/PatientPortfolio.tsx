@@ -1,15 +1,15 @@
 import React, { useState } from 'react';
 import { Search, TrendingUp, AlertTriangle, ChevronUp, ChevronDown, MoreVertical, Calendar } from 'lucide-react';
-import { Patient } from '../../types';
 import { Avatar } from '../../components/shared/Avatar';
 import { LinearProgress } from '../../components/shared/ProgressRing';
 import { cn } from '../../utils/cn';
+import type { DoctorPatientRecord } from '../../lib/api';
 
 
 
 interface PatientPortfolioProps {
-  onSelectPatient: (patient: Patient) => void;
-  patients: any[];
+  onSelectPatient: (patient: DoctorPatientRecord) => void;
+  patients: DoctorPatientRecord[];
 }
 
 type SortKey = 'name' | 'risk' | 'overdue' | 'lastActivity';

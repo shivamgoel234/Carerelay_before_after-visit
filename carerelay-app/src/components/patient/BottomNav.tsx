@@ -1,9 +1,9 @@
 import React from 'react';
-import { CheckSquare, FileText, Upload, MessageCircle } from 'lucide-react';
+import { Activity, CheckSquare, FileText, Upload, MessageCircle } from 'lucide-react';
 import { cn } from '../../utils/cn';
 import { CountBadge } from '../shared/Badge';
 
-export type PatientTab = 'tasks' | 'visit' | 'docs' | 'ask';
+export type PatientTab = 'tasks' | 'visit' | 'docs' | 'ask' | 'vitals';
 
 interface BottomNavProps {
   activeTab: PatientTab;
@@ -16,6 +16,7 @@ const tabs: { id: PatientTab; label: string; Icon: React.FC<{ size?: number; cla
   { id: 'visit', label: 'Visit', Icon: FileText },
   { id: 'docs', label: 'Docs', Icon: Upload },
   { id: 'ask', label: 'Ask', Icon: MessageCircle },
+  { id: 'vitals', label: 'Vitals', Icon: Activity },
 ];
 
 export const BottomNav: React.FC<BottomNavProps> = ({ activeTab, onTabChange, unreadCount = 0 }) => {
@@ -27,6 +28,8 @@ export const BottomNav: React.FC<BottomNavProps> = ({ activeTab, onTabChange, un
           return (
             <button
               key={tab.id}
+              type="button"
+              aria-label={`${tab.label} tab`}
               onClick={() => onTabChange(tab.id)}
               className="flex-1 flex flex-col items-center pt-2 pb-3 gap-1 relative transition-all duration-150"
             >

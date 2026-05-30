@@ -4,22 +4,18 @@ import { Escalation } from '../../types';
 import { Avatar } from '../../components/shared/Avatar';
 import { LinearProgress } from '../../components/shared/ProgressRing';
 import { Button } from '../../components/shared/Button';
-import { getPendingDrafts } from '../../lib/api';
+import { getPendingDrafts, type DoctorDashboardKpis, type DoctorPatientRecord, type PendingDraft } from '../../lib/api';
+import type { DoctorTab } from '../../components/doctor/DoctorSidebar';
 
 interface DoctorDashboardProps {
-  onNavigate: (tab: string) => void;
+  onNavigate: (tab: DoctorTab) => void;
   escalations: Escalation[];
-  kpis?: {
-    avgCompliance: number;
-    activePatients: number;
-    openEscalations: number;
-    pendingReview: number;
-  };
-  patients?: any[];
+  kpis?: DoctorDashboardKpis;
+  patients?: DoctorPatientRecord[];
 }
 
 export const DoctorDashboard: React.FC<DoctorDashboardProps> = ({ onNavigate, escalations, kpis: apiKpis, patients: apiPatients = [] }) => {
-  const [drafts, setDrafts] = useState<any[]>([]);
+  const [drafts, setDrafts] = useState<PendingDraft[]>([]);
   const [loadingDrafts, setLoadingDrafts] = useState(true);
 
   useEffect(() => {

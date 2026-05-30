@@ -84,3 +84,73 @@ create policy "patient_own_documents" on public.documents
   for all using (
     exists (select 1 from public.patients p where p.user_id = auth.uid() and p.id = patient_id)
   );
+
+create policy "doctor_patient_documents" on public.documents
+  for select using (
+    exists (
+      select 1 from public.doctors d
+      join public.patients p on p.doctor_id = d.id
+      where d.user_id = auth.uid() and p.id = patient_id
+    )
+  );
+
+-- â”€â”€ Template / event policies â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+create policy "doctor_templates" on public.template_packs
+  for all using (
+    doctor_id is null or exists (select 1 from public.doctors d where d.user_id = auth.uid() and d.id = doctor_id)
+  );
+
+create policy "doctor_template_tasks" on public.template_tasks
+  for all using (
+    exists (
+      select 1 from public.template_packs tp
+      left join public.doctors d on d.id = tp.doctor_id
+      where tp.id = template_pack_id and (tp.doctor_id is null or d.user_id = auth.uid())
+    )
+  );
+
+create policy "patient_task_events" on public.task_events
+  for select using (
+    exists (select 1 from public.patients p where p.user_id = auth.uid() and p.id = patient_id)
+  );
+
+create policy "doctor_task_events" on public.task_events
+  for all using (
+    exists (
+      select 1 from public.doctors d
+      join public.patients p on p.doctor_id = d.id
+      where d.user_id = auth.uid() and p.id = patient_id
+    )
+  );
+
+create policy "document_events_participants" on public.document_events
+  for all using (
+    exists (select 1 from public.patients p where p.user_id = auth.uid() and p.id = patient_id)
+    or exists (select 1 from public.doctors d where d.user_id = auth.uid() and d.id = doctor_id)
+  );
+
+create policy "notification_events_participants" on public.notification_events
+  for all using (
+    exists (select 1 from public.patients p where p.user_id = auth.uid() and p.id = patient_id)
+    or exists (select 1 from public.doctors d where d.user_id = auth.uid() and d.id = doctor_id)
+  );
+
+create policy "task_reminders_patient_doctor" on public.task_reminders
+  for all using (
+    exists (select 1 from public.patients p where p.user_id = auth.uid() and p.id = patient_id)
+    or exists (
+      select 1 from public.doctors d
+      join public.patients p on p.doctor_id = d.id
+      where d.user_id = auth.uid() and p.id = patient_id
+    )
+  );
+
+create policy "vitalscan_links_patient_doctor" on public.patient_vitalscan_links
+  for all using (
+    exists (select 1 from public.patients p where p.user_id = auth.uid() and p.id = patient_id)
+    or exists (
+      select 1 from public.doctors d
+      join public.patients p on p.doctor_id = d.id
+      where d.user_id = auth.uid() and p.id = patient_id
+    )
+  );

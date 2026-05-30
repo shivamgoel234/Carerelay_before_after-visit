@@ -1,12 +1,22 @@
 import React, { useState } from 'react';
 import { ChevronLeft, FileText, AlertTriangle, TrendingUp, Activity, Clock } from 'lucide-react';
-import { Patient, Task, PreVisitSummary } from '../../types';
+import { PreVisitSummary } from '../../types';
 import { Avatar } from '../../components/shared/Avatar';
 import { Button } from '../../components/shared/Button';
 import { ProgressRing, LinearProgress } from '../../components/shared/ProgressRing';
 import { PriorityBadge, StatusPill, CategoryIcon } from '../../components/shared/Badge';
 import { cn } from '../../utils/cn';
-import { getPatientDetail, getPatientChatHistory, getPatientDocuments, generatePreVisitSummary } from '../../lib/api';
+import {
+  generatePreVisitSummary,
+  getPatientChatHistory,
+  getPatientDetail,
+  getPatientDocuments,
+  type ChatHistoryMessage,
+  type DoctorEscalationRecord,
+  type DoctorPatientDetailTask,
+  type DoctorPatientRecord,
+  type DocumentRecord,
+} from '../../lib/api';
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
 
 function getTimeAgo(date: Date): string {
@@ -22,7 +32,7 @@ function getTimeAgo(date: Date): string {
 
 
 interface PatientDetailProps {
-  patient: Patient;
+  patient: DoctorPatientRecord;
   onBack: () => void;
 }
 
@@ -30,11 +40,17 @@ type DetailTab = 'overview' | 'plan' | 'chat' | 'documents';
 
 export const PatientDetail: React.FC<PatientDetailProps> = ({ patient, onBack }) => {
   const [activeTab, setActiveTab] = useState<DetailTab>('overview');
-  const [tasks, setTasks] = useState<Task[]>([]);
-  const [escalations, setEscalations] = useState<any[]>([]);
-  const [chatMessages, setChatMessages] = useState<any[]>([]);
-  const [documents, setDocuments] = useState<any[]>([]);
+  const [tasks, setTasks] = useState<DoctorPatientDetailTask[]>([]);
+  const [escalations, setEscalations] = useState<DoctorEscalationRecord[]>([]);
+  const [chatMessages, setChatMessages] = useState<ChatHistoryMessage[]>([]);
+  const [documents, setDocuments] = useState<DocumentRecord[]>([]);
   const [loading, setLoading] = useState(true);
+  const [nextAppointmentDate] = useState(() =>
+    new Date(Date.now() + 86400000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+  );
+  const patientSince = patient.created_at
+    ? new Date(patient.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+    : 'clinic onboarding';
 
   // Pre-Visit Summary State
   const [summaryLoading, setSummaryLoading] = useState(false);
@@ -49,7 +65,7 @@ export const PatientDetail: React.FC<PatientDetailProps> = ({ patient, onBack })
     try {
       const data = await generatePreVisitSummary(patient.id);
       setSummary(data);
-    } catch (err) {
+    } catch {
       setSummaryError('Failed to generate summary. Please try again.');
     } finally {
       setSummaryLoading(false);
@@ -92,7 +108,7 @@ export const PatientDetail: React.FC<PatientDetailProps> = ({ patient, onBack })
       const dateStr = d.toLocaleDateString('en-GB', { month: 'short', day: 'numeric' });
       
       const completedOnThisDay = tasks.filter(t => {
-        const c = (t as any).completed_at || t.completedAt;
+        const c = t.completed_at || t.completedAt;
         if (!c) return false;
         const cDate = new Date(c);
         return cDate.getDate() === d.getDate() && cDate.getMonth() === d.getMonth();
@@ -106,13 +122,13 @@ export const PatientDetail: React.FC<PatientDetailProps> = ({ patient, onBack })
   const complianceData = generateComplianceData();
 
   const generateActivityFeed = () => {
-    const feed: any[] = [];
+    const feed: Array<{ event: string; time: Date; type: string }> = [];
     tasks.forEach(t => {
       if (t.status === 'completed') {
-        const time = (t as any).completed_at || t.completedAt;
+        const time = t.completed_at || t.completedAt;
         feed.push({ event: `Completed ${t.title}`, time: new Date(time || Date.now()), type: 'complete' });
       } else if (t.status === 'overdue') {
-        feed.push({ event: `Missed ${t.title} (overdue)`, time: new Date((t as any).created_at || Date.now()), type: 'overdue' });
+        feed.push({ event: `Missed ${t.title} (overdue)`, time: new Date(t.created_at || Date.now()), type: 'overdue' });
       }
     });
     documents.forEach(d => feed.push({ event: `Uploaded ${d.name || d.type}`, time: new Date(d.uploaded_at), type: 'upload' }));
@@ -147,7 +163,7 @@ export const PatientDetail: React.FC<PatientDetailProps> = ({ patient, onBack })
             <div>
               <h1 className="text-[24px] font-bold text-[#0F1D3C]">{patient.name}</h1>
               <p className="text-[13px] text-[#64748B]">Age {patient.age} · {patient.dob} · {patient.conditions.join(', ')}</p>
-              <p className="text-[12px] text-[#94A3B8] mt-0.5">Patient since {patient.assignedSince}</p>
+              <p className="text-[12px] text-[#94A3B8] mt-0.5">Patient since {patientSince}</p>
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -286,7 +302,7 @@ export const PatientDetail: React.FC<PatientDetailProps> = ({ patient, onBack })
                 <p className="text-[11px] font-semibold text-[#1B4FD8] uppercase tracking-wider mb-2 flex items-center gap-1.5">
                   <Clock size={12} /> NEXT APPOINTMENT
                 </p>
-                <p className="text-[16px] font-bold text-[#0F1D3C]">{new Date(Date.now() + 86400000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</p>
+                <p className="text-[16px] font-bold text-[#0F1D3C]">{nextAppointmentDate}</p>
                 <p className="text-[13px] text-[#64748B] mb-3">Tomorrow · 09:00 AM</p>
                 <Button 
                   variant="primary" 
@@ -363,7 +379,7 @@ export const PatientDetail: React.FC<PatientDetailProps> = ({ patient, onBack })
                     <div className="flex-1">
                       <p className="text-[14px] font-semibold text-[#0F1D3C]">{doc.name || doc.type}</p>
                       <p className="text-[12px] text-[#64748B] mb-2">Uploaded {new Date(doc.uploaded_at).toLocaleDateString('en-GB')}</p>
-                      <StatusPill status={doc.status} />
+                      <StatusPill status={doc.status === 'processing' ? 'pending' : 'completed'} />
                     </div>
                   </div>
                 ))}
@@ -388,7 +404,7 @@ export const PatientDetail: React.FC<PatientDetailProps> = ({ patient, onBack })
                 </div>
                 <div>
                   <h2 className="text-[18px] font-bold text-[#0F1D3C]">Pre-Visit Briefing</h2>
-                  <p className="text-[13px] text-[#64748B]">Generated by Gemini AI for {patient.name}</p>
+                  <p className="text-[13px] text-[#64748B]">Generated by CareRelay AI for {patient.name}</p>
                 </div>
               </div>
               <div className="flex items-center gap-2">
@@ -407,7 +423,7 @@ export const PatientDetail: React.FC<PatientDetailProps> = ({ patient, onBack })
                   <div className="w-12 h-12 border-4 border-[#EFF6FF] border-t-[#1B4FD8] rounded-full animate-spin mb-4" />
                   <h3 className="text-[16px] font-semibold text-[#0F1D3C]">Analyzing Patient History...</h3>
                   <p className="text-[14px] text-[#64748B] mt-1 text-center max-w-md">
-                    Gemini is reviewing tasks, past visits, and escalations to build your briefing.
+                    CareRelay AI is reviewing tasks, past visits, and escalations to build your briefing.
                   </p>
                 </div>
               ) : summaryError ? (

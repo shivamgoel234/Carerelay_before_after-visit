@@ -69,8 +69,8 @@ export const VisitBrief: React.FC<VisitBriefProps> = ({ visit }) => {
             <Stethoscope size={16} className="text-[#1B4FD8]" />
             <p className="text-[16px] font-semibold text-[#0F1D3C]">Diagnoses Discussed</p>
           </div>
-          {(visit?.diagnoses || []).map((d) => (
-            <div key={d.term} className="bg-white border border-[#E2E8F0] border-l-[3px] border-l-[#1B4FD8] rounded-[12px] p-4 mb-2 shadow-sm">
+          {(visit?.diagnoses || []).map((d, index) => (
+            <div key={`${d.term}-${index}`} className="bg-white border border-[#E2E8F0] border-l-[3px] border-l-[#1B4FD8] rounded-[12px] p-4 mb-2 shadow-sm">
               <div className="flex items-center justify-between mb-1.5">
                 <button
                   onClick={() => setSelectedTerm({ term: d.term, explanation: d.explanation })}
@@ -99,8 +99,8 @@ export const VisitBrief: React.FC<VisitBriefProps> = ({ visit }) => {
             <Pill size={16} className="text-[#8B5CF6]" />
             <p className="text-[16px] font-semibold text-[#0F1D3C]">Medications</p>
           </div>
-          {(visit?.medications || []).map((med) => (
-            <div key={med.name} className="bg-white border border-[#E2E8F0] rounded-[12px] p-4 mb-2 flex items-center gap-3 shadow-sm">
+          {(visit?.medications || []).map((med, index) => (
+            <div key={`${med.name}-${med.dose}-${index}`} className="bg-white border border-[#E2E8F0] rounded-[12px] p-4 mb-2 flex items-center gap-3 shadow-sm">
               <div className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0" style={{ backgroundColor: '#F5F3FF' }}>
                 <span className="text-lg">💊</span>
               </div>
@@ -124,8 +124,8 @@ export const VisitBrief: React.FC<VisitBriefProps> = ({ visit }) => {
             <FlaskConical size={16} className="text-[#0891B2]" />
             <p className="text-[16px] font-semibold text-[#0F1D3C]">Tests Ordered</p>
           </div>
-          {(visit?.tests || []).map((test) => (
-            <div key={test.name}>
+          {(visit?.tests || []).map((test, index) => (
+            <div key={`${test.name}-${index}`}>
               <div
                 className="bg-white border border-[#E2E8F0] rounded-[12px] p-4 mb-2 flex items-center gap-3 cursor-pointer hover:border-[#0891B2] transition-colors shadow-sm"
                 onClick={() => setExpandedTest(expandedTest === test.name ? null : test.name)}

@@ -29,11 +29,8 @@ export const ProgressRing: React.FC<ProgressRingProps> = ({
   const offset = circumference - (displayProgress / 100) * circumference;
 
   useEffect(() => {
-    if (animate) {
-      const timer = setTimeout(() => setDisplayProgress(progress), 100);
-      return () => clearTimeout(timer);
-    }
-    setDisplayProgress(progress);
+    const timer = window.setTimeout(() => setDisplayProgress(progress), animate ? 100 : 0);
+    return () => window.clearTimeout(timer);
   }, [progress, animate]);
 
   return (
@@ -92,11 +89,8 @@ export const LinearProgress: React.FC<LinearProgressProps> = ({
   const [displayProgress, setDisplayProgress] = useState(animate ? 0 : progress);
 
   useEffect(() => {
-    if (animate) {
-      const timer = setTimeout(() => setDisplayProgress(progress), 100);
-      return () => clearTimeout(timer);
-    }
-    setDisplayProgress(progress);
+    const timer = window.setTimeout(() => setDisplayProgress(progress), animate ? 100 : 0);
+    return () => window.clearTimeout(timer);
   }, [progress, animate]);
 
   return (

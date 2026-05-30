@@ -1,6 +1,6 @@
 import { Router, Response } from 'express';
 import { AuthRequest, authenticate, requirePatient } from '../middleware/auth';
-import { geminiChat } from '../lib/gemini';
+import { openRouterText } from '../lib/openrouter';
 import { isEmergency, buildChatSystemPrompt } from '../prompts';
 import { supabase } from '../lib/supabase';
 import { v4 as uuidv4 } from 'uuid';
@@ -14,8 +14,8 @@ const router = Router();
  * Full RAG chat pipeline:
  *   1. Safety tripwire check (instant — before any AI call)
  *   2. Load patient visit context from DB
- *   3. Build Gemini system prompt with full visit context
- *   4. Stream Gemini response
+ *   3. Build OpenRouter system prompt with full visit context
+ *   4. Return OpenRouter response
  *   5. Save both messages to DB
  *   6. If emergency → create escalation record (triggers Supabase Realtime to doctor)
  */
@@ -100,23 +100,31 @@ router.post('/chat', authenticate, requirePatient, async (req: AuthRequest, res:
       visit.medications_changed ?? [],
     );
 
-    // 7. Build conversation history for Gemini (last N turns)
-    const chatHistory = (history ?? [])
+    // 7. Build conversation history for the model (last N turns)
+    const chatHistory = normalizeChatHistory((history ?? [])
       .reverse()
       .filter((m: any) => m.role === 'user' || m.role === 'assistant')
       .map((m: any) => ({
-        role: m.role === 'user' ? 'user' : 'model',
-        parts: [{ text: m.content }],
-      }));
+        role: m.role === 'user' ? 'user' : 'assistant',
+        content: m.content,
+      })));
 
-    // 8. Call Gemini with RAG context
-    const chat = geminiChat.startChat({
-      history: chatHistory,
-      systemInstruction: systemPrompt,
-    });
-
-    const result = await chat.sendMessage(message);
-    const aiResponse = result.response.text();
+    // 8. Call OpenRouter with RAG context. If the AI provider is temporarily
+    // unavailable, still answer from the verified visit context.
+    let aiResponse: string;
+    try {
+      aiResponse = await openRouterText(
+        [
+          { role: 'system', content: systemPrompt },
+          ...chatHistory,
+          { role: 'user', content: message },
+        ],
+        { temperature: 0.7, maxTokens: 512 }
+      );
+    } catch (aiErr) {
+      console.error('[POST /chat] OpenRouter failed, using local visit-context fallback:', aiErr);
+      aiResponse = buildFallbackChatResponse(message, doctorName, visit.summary ?? '', tasks ?? [], visit.medications_changed ?? []);
+    }
 
     // 9. Save both messages to DB
     const userMsgId = uuidv4();
@@ -225,6 +233,68 @@ async function handleEmergency(
   } catch (err) {
     console.error('[handleEmergency] Failed to create escalation:', err);
   }
+}
+
+function buildFallbackChatResponse(
+  message: string,
+  doctorName: string,
+  visitSummary: string,
+  tasks: Array<{ title: string; category: string; status: string }>,
+  medications: Array<{ name?: string; dose?: string; frequency?: string }>
+): string {
+  const lower = message.toLowerCase();
+
+  if (lower.includes('medication') || lower.includes('medicine') || lower.includes('tablet') || lower.includes('pill')) {
+    const medText = medications.length
+      ? medications
+          .map((med) => `${med.name ?? 'Medication'}${med.dose ? ` ${med.dose}` : ''}${med.frequency ? `, ${med.frequency}` : ''}`)
+          .join('; ')
+      : 'I do not see medication changes recorded in this visit.';
+    return `${medText} Always confirm with ${doctorName}.`;
+  }
+
+  if (lower.includes('lab') || lower.includes('test') || lower.includes('blood')) {
+    const labTasks = tasks.filter((task) => task.category === 'lab_test');
+    const labText = labTasks.length
+      ? labTasks.map((task) => `${task.title} (${task.status})`).join('; ')
+      : 'I do not see a lab test task in your current care plan.';
+    return `${labText} Always confirm with ${doctorName}.`;
+  }
+
+  if (lower.includes('task') || lower.includes('plan') || lower.includes('what should i do') || lower.includes('next')) {
+    const activeTasks = tasks.filter((task) => task.status !== 'completed').slice(0, 5);
+    const taskText = activeTasks.length
+      ? activeTasks.map((task) => `${task.title} (${task.category})`).join('; ')
+      : 'I do not see any active tasks in your current care plan.';
+    return `${taskText} Always confirm with ${doctorName}.`;
+  }
+
+  const summary = visitSummary || 'I can only answer from your saved visit and care plan.';
+  return `${summary} Always confirm with ${doctorName}.`;
+}
+
+function normalizeChatHistory(
+  messages: Array<{ role: 'user' | 'assistant'; content: string }>
+): Array<{ role: 'user' | 'assistant'; content: string }> {
+  const normalized: Array<{ role: 'user' | 'assistant'; content: string }> = [];
+
+  for (const message of messages) {
+    if (!message.content?.trim()) continue;
+    if (normalized.length === 0 && message.role !== 'user') continue;
+
+    const previous = normalized[normalized.length - 1];
+    if (previous?.role === message.role) {
+      previous.content = `${previous.content}\n${message.content}`;
+    } else {
+      normalized.push(message);
+    }
+  }
+
+  if (normalized[normalized.length - 1]?.role === 'user') {
+    normalized.pop();
+  }
+
+  return normalized;
 }
 
 export { router as chatRouter };

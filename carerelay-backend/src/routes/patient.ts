@@ -23,13 +23,21 @@ router.get('/dashboard', authenticate, requirePatient, async (req: AuthRequest, 
       return;
     }
 
-    // Get all non-rejected tasks
-    const { data: tasks } = await supabase
+    const { data: approvedVisits } = await supabase
+      .from('visits')
+      .select('id')
+      .eq('patient_id', patient.id)
+      .in('status', ['approved', 'sent']);
+    const approvedVisitIds = new Set((approvedVisits ?? []).map((visit: any) => visit.id));
+
+    // Get all non-rejected tasks, but hide draft visit tasks until the plan is approved.
+    const { data: allTasks } = await supabase
       .from('tasks')
       .select('*')
       .eq('patient_id', patient.id)
       .neq('status', 'rejected')
       .order('created_at', { ascending: true });
+    const tasks = (allTasks ?? []).filter((task: any) => !task.visit_id || approvedVisitIds.has(task.visit_id));
 
     // Get the most recent approved visit
     const { data: currentVisit } = await supabase
@@ -86,6 +94,15 @@ router.post('/complete-task', authenticate, requirePatient, async (req: AuthRequ
       .eq('patient_id', patient.id); // Security: ensure patient owns this task
 
     if (error) throw error;
+    await safeInsert('task_events', {
+      id: uuidv4(),
+      task_id,
+      patient_id: patient.id,
+      event_type: 'completed',
+      actor_type: 'patient',
+      note: note ?? null,
+      created_at: new Date().toISOString(),
+    });
 
     res.json({ success: true });
   } catch (err) {
@@ -112,6 +129,24 @@ router.post('/block-task', authenticate, requirePatient, async (req: AuthRequest
       status: 'blocked',
       blocked_reason: reason,
     }).eq('id', task_id).eq('patient_id', patient.id);
+    await safeInsert('task_events', {
+      id: uuidv4(),
+      task_id,
+      patient_id: patient.id,
+      event_type: 'blocked',
+      actor_type: 'patient',
+      note: reason,
+      created_at: new Date().toISOString(),
+    });
+    await safeInsert('notification_events', {
+      id: uuidv4(),
+      patient_id: patient.id,
+      doctor_id: patient.doctor_id,
+      type: 'task_blocked',
+      title: 'Task blocked',
+      body: `${patient.name} reported a blocked task.`,
+      created_at: new Date().toISOString(),
+    });
 
     // Auto-escalate if it's a P0 or P1 task that got blocked
     const { data: task } = await supabase
@@ -184,6 +219,14 @@ function mapVisit(v: any, doctor?: any) {
     specialty_label: doctor?.specialty ?? v.specialty,
     duration: durationStr,
   };
+}
+
+async function safeInsert(table: string, row: Record<string, unknown>) {
+  try {
+    await supabase.from(table).insert(row);
+  } catch (err) {
+    console.warn(`[${table}] Optional insert skipped:`, err);
+  }
 }
 
 export { router as patientRouter };

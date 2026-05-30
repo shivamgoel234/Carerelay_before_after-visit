@@ -41,6 +41,9 @@ export const TaskCard: React.FC<TaskCardProps> = ({ task, onComplete, onSelect }
 
   return (
     <div
+      role="button"
+      tabIndex={0}
+      aria-label={`Open task: ${task.title}`}
       className={cn(
         'bg-white border rounded-[14px] mb-2 mx-4 overflow-hidden cursor-pointer transition-all duration-200',
         'hover:shadow-md group',
@@ -59,6 +62,12 @@ export const TaskCard: React.FC<TaskCardProps> = ({ task, onComplete, onSelect }
           : '#FFFFFF',
       }}
       onClick={() => onSelect(task)}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          onSelect(task);
+        }
+      }}
     >
       {/* Urgent pulse dot */}
       {isUrgent && !isCompleted && (
@@ -118,6 +127,8 @@ export const TaskCard: React.FC<TaskCardProps> = ({ task, onComplete, onSelect }
         {/* Status circle */}
         <div className="flex items-center gap-2 flex-shrink-0">
           <button
+            type="button"
+            aria-label={isCompleted ? `${task.title} completed` : `Mark ${task.title} complete`}
             onClick={handleComplete}
             className={cn(
               'w-6 h-6 rounded-full border-2 flex items-center justify-center transition-all duration-300 flex-shrink-0',

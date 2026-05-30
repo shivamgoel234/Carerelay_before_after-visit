@@ -1,4 +1,6 @@
-import express from 'express';
+import http from 'node:http';
+import path from 'node:path';
+import express, { NextFunction, Request, Response } from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
 
@@ -10,58 +12,130 @@ import { planRouter } from './routes/plan';
 import { patientRouter } from './routes/patient';
 import { doctorRouter } from './routes/doctor';
 import { documentsRouter } from './routes/documents';
+import { coreRouter } from './routes/core';
+import { apiRouter as vitalScanRouter } from './vitalscan/routes/index.js';
+import { attachRequestMeta as attachVitalScanRequestMeta } from './vitalscan/utils/response.js';
+import { generalLimiter as vitalScanLimiter } from './vitalscan/middleware/rate-limiter.js';
+import { errorHandler as vitalScanErrorHandler } from './vitalscan/middleware/error-handler.js';
+import { healthCheck as vitalScanHealthCheck, closePool as closeVitalScanPool } from './vitalscan/db/pool.js';
+import { createWsServer } from './vitalscan/websocket/ws-server.js';
+import { createQueues } from './vitalscan/jobs/queue.js';
 
-const app = express();
-const PORT = process.env.PORT ?? 3001;
+const PORT = Number(process.env.PORT ?? 3001);
+const FRONTEND_URL = process.env.FRONTEND_URL ?? 'http://localhost:5173';
+function localOriginVariants(origin: string): string[] {
+  try {
+    const url = new URL(origin);
+    if (!['localhost', '127.0.0.1'].includes(url.hostname)) return [origin];
+    const siblingHost = url.hostname === 'localhost' ? '127.0.0.1' : 'localhost';
+    return [origin, `${url.protocol}//${siblingHost}${url.port ? `:${url.port}` : ''}`];
+  } catch {
+    return [origin];
+  }
+}
 
-// ── Middleware ─────────────────────────────────────────────────────────────
+const allowedCorsOrigins = new Set([
+  ...localOriginVariants(FRONTEND_URL),
+  `http://localhost:${PORT}`,
+  `http://127.0.0.1:${PORT}`,
+  ...(process.env.CORS_ORIGINS ?? '')
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean),
+]);
+const projectRoot = path.resolve(__dirname, '..');
+const frontendDist = path.resolve(projectRoot, '../carerelay-app/dist');
+const vitalScanIndex = path.join(frontendDist, 'vitalscan', 'index.html');
 
-app.use(cors({
-  origin: process.env.FRONTEND_URL ?? 'http://localhost:5173',
-  credentials: true,
-}));
+export function createApp() {
+  const app = express();
+  app.disable('x-powered-by');
 
-// JSON body parser (not for multipart — multer handles that per-route)
-app.use(express.json({ limit: '10mb' }));
+  app.use(cors({
+    origin(origin, callback) {
+      if (!origin || allowedCorsOrigins.has(origin)) return callback(null, true);
+      return callback(new Error('Origin not allowed by CORS'));
+    },
+    credentials: true,
+  }));
 
-// ── Health check ──────────────────────────────────────────────────────────
+  app.use(express.json({ limit: '10mb' }));
 
-app.get('/health', (_req, res) => {
-  res.json({
-    status: 'ok',
-    service: 'CareRelay Backend',
-    timestamp: new Date().toISOString(),
-    version: '1.0.0',
+  app.get('/health', async (_req, res) => {
+    const vitalScan = await vitalScanHealthCheck();
+    res.json({
+      status: 'ok',
+      careRelay: 'ok',
+      vitalScan: vitalScan.ok ? 'ok' : 'degraded',
+      timestamp: new Date().toISOString(),
+      version: '1.0.0',
+    });
   });
-});
 
-// ── API Routes ─────────────────────────────────────────────────────────────
+  app.use('/api', transcribeRouter);
+  app.use('/api', chatRouter);
+  app.use('/api', planRouter);
+  app.use('/api', coreRouter);
+  app.use('/api/patient', patientRouter);
+  app.use('/api/patient', documentsRouter);
+  app.use('/api/doctor', doctorRouter);
 
-app.use('/api', transcribeRouter);   // POST /api/transcribe
-app.use('/api', chatRouter);         // POST /api/chat, GET /api/chat/history
-app.use('/api', planRouter);         // POST /api/approve-plan, GET /api/pending-drafts
-app.use('/api/patient', patientRouter); // GET /api/patient/dashboard, POST /api/patient/complete-task
-app.use('/api/patient', documentsRouter); // GET /api/patient/documents, POST /api/patient/upload-document
-app.use('/api/doctor', doctorRouter);   // GET /api/doctor/dashboard, GET /api/doctor/patients
+  app.use('/api/v1', attachVitalScanRequestMeta, vitalScanLimiter, vitalScanRouter);
+  app.use('/api/v1', vitalScanErrorHandler);
 
-// ── Global error handler ──────────────────────────────────────────────────
+  app.use(express.static(frontendDist, { extensions: ['html'] }));
+  app.get(['/vitalscan', '/vitalscan/'], (_req, res) => {
+    res.sendFile(vitalScanIndex);
+  });
 
-app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
-  console.error('[Unhandled Error]', err);
-  res.status(500).json({ error: 'Internal server error', message: err.message });
-});
+  app.get('*', (req, res, next) => {
+    if (
+      req.path.startsWith('/api/') ||
+      req.path.startsWith('/ws') ||
+      req.path.startsWith('/vitalscan/')
+    ) {
+      return next();
+    }
+    return res.sendFile(path.join(frontendDist, 'index.html'));
+  });
 
-// ── Start ─────────────────────────────────────────────────────────────────
+  app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
+    console.error('[Unhandled Error]', err);
+    res.status(500).json({ error: 'Internal server error', message: err.message });
+  });
 
-app.listen(PORT, () => {
-  console.log(`
-╔═══════════════════════════════════════════╗
-║     CareRelay Backend — Running 🚀         ║
-╠═══════════════════════════════════════════╣
-║  Port   : ${PORT}                           ║
-║  Health : http://localhost:${PORT}/health    ║
-╚═══════════════════════════════════════════╝
-  `);
-});
+  return app;
+}
 
-export default app;
+export function startServer() {
+  const app = createApp();
+  const server = http.createServer(app);
+  const wss = createWsServer(server);
+  const queues = createQueues();
+
+  server.listen(PORT, () => {
+    console.log(`CareRelay + VitalScan running at http://localhost:${PORT}`);
+    console.log(`Health: http://localhost:${PORT}/health`);
+  });
+
+  async function shutdown(signal: string) {
+    console.log(`Shutting down after ${signal}`);
+    wss.close();
+    server.close(async () => {
+      await closeVitalScanPool();
+      if ('connection' in queues && queues.connection) await queues.connection.quit();
+      process.exit(0);
+    });
+  }
+
+  process.on('SIGTERM', shutdown);
+  process.on('SIGINT', shutdown);
+
+  return { app, server, wss, queues };
+}
+
+if (require.main === module) {
+  startServer();
+}
+
+export default createApp();

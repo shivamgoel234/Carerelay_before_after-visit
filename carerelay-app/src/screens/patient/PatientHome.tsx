@@ -5,10 +5,11 @@ import { TaskCard } from '../../components/patient/TaskCard';
 import { DailyProgressCard } from '../../components/patient/DailyProgressCard';
 import { TaskCardSkeleton } from '../../components/shared/Skeleton';
 import { CountBadge } from '../../components/shared/Badge';
+import type { PatientDashboardPatient } from '../../lib/api';
 
 interface PatientHomeProps {
   tasks: Task[];
-  patient?: any;
+  patient?: PatientDashboardPatient | null;
   onTaskSelect: (task: Task) => void;
   onTaskComplete: (taskId: string) => void;
   loading?: boolean;

@@ -90,11 +90,15 @@ create table if not exists public.escalations (
   severity         text check (severity in ('critical', 'high', 'medium', 'low')),
   type             text,
   message          text,
-  triggered_by     text check (triggered_by in ('chat', 'task_overdue', 'safety_tripwire')),
+  triggered_by     text check (triggered_by in ('chat', 'task_overdue', 'safety_tripwire', 'abnormal_vital', 'document_shared')),
   chat_message_id  uuid,
+  status           text default 'open' check (status in ('open', 'acknowledged', 'resolved', 'dismissed')),
   acknowledged     boolean default false,
   acknowledged_by  uuid,
   acknowledged_at  timestamptz,
+  resolved_at      timestamptz,
+  resolved_by      uuid references public.doctors(id),
+  resolution_note  text,
   note             text,
   created_at       timestamptz default now()
 );
@@ -121,9 +125,91 @@ create table if not exists public.documents (
   ai_summary      text,
   linked_task_id  uuid references public.tasks(id),
   status          text default 'processing' check (status in ('processing', 'complete', 'linked')),
+  shared_at       timestamptz,
+  review_status   text default 'private' check (review_status in ('private', 'shared', 'reviewed')),
+  reviewed_by     uuid references public.doctors(id),
+  review_note     text,
   uploaded_at     timestamptz default now()
 );
 alter table public.documents enable row level security;
+
+-- â”€â”€ Templates â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+create table if not exists public.template_packs (
+  id          uuid primary key default gen_random_uuid(),
+  doctor_id   uuid references public.doctors(id),
+  name        text not null,
+  specialty   text not null default 'General Medicine',
+  description text,
+  is_custom   boolean default false,
+  created_at  timestamptz default now()
+);
+alter table public.template_packs enable row level security;
+
+create table if not exists public.template_tasks (
+  id                uuid primary key default gen_random_uuid(),
+  template_pack_id  uuid references public.template_packs(id) on delete cascade,
+  title             text not null,
+  description       text,
+  category          text not null,
+  priority          text not null check (priority in ('P0', 'P1', 'P2', 'P3')),
+  due_window        text,
+  sort_order        int default 0,
+  created_at        timestamptz default now()
+);
+alter table public.template_tasks enable row level security;
+
+-- â”€â”€ Events / Notifications â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+create table if not exists public.task_events (
+  id          uuid primary key default gen_random_uuid(),
+  task_id     uuid references public.tasks(id) on delete cascade,
+  patient_id  uuid references public.patients(id) on delete cascade,
+  event_type  text not null,
+  actor_type  text not null,
+  note        text,
+  created_at  timestamptz default now()
+);
+alter table public.task_events enable row level security;
+
+create table if not exists public.document_events (
+  id           uuid primary key default gen_random_uuid(),
+  document_id  uuid references public.documents(id) on delete cascade,
+  patient_id   uuid references public.patients(id) on delete cascade,
+  doctor_id    uuid references public.doctors(id),
+  event_type   text not null,
+  note         text,
+  created_at   timestamptz default now()
+);
+alter table public.document_events enable row level security;
+
+create table if not exists public.notification_events (
+  id          uuid primary key default gen_random_uuid(),
+  patient_id  uuid references public.patients(id) on delete cascade,
+  doctor_id   uuid references public.doctors(id),
+  type        text not null,
+  title       text not null,
+  body        text,
+  read_at     timestamptz,
+  created_at  timestamptz default now()
+);
+alter table public.notification_events enable row level security;
+
+create table if not exists public.task_reminders (
+  id              uuid primary key default gen_random_uuid(),
+  task_id          uuid references public.tasks(id) on delete cascade,
+  patient_id       uuid references public.patients(id) on delete cascade,
+  reminder_at      timestamptz,
+  status           text default 'scheduled' check (status in ('scheduled', 'sent', 'cancelled')),
+  created_at       timestamptz default now()
+);
+alter table public.task_reminders enable row level security;
+
+create table if not exists public.patient_vitalscan_links (
+  id                 uuid primary key default gen_random_uuid(),
+  patient_id          uuid references public.patients(id) on delete cascade unique,
+  vitalscan_user_id    text not null,
+  linked_at           timestamptz default now()
+);
+alter table public.patient_vitalscan_links enable row level security;
 
 -- ── Realtime ─────────────────────────────────────────────────────────────────
 alter publication supabase_realtime add table public.escalations;

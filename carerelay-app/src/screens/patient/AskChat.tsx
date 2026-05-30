@@ -1,7 +1,7 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Send, AlertTriangle, Phone, X } from 'lucide-react';
 import { Avatar } from '../../components/shared/Avatar';
-import { sendChatMessage, getChatHistory } from '../../lib/api';
+import { sendChatMessage, getChatHistory, type ChatHistoryMessage } from '../../lib/api';
 
 interface Message {
   id: string;
@@ -21,9 +21,23 @@ const quickChips = [
   "I'm feeling worried 😟",
 ];
 
+let localMessageCounter = 0;
+
+function createLocalMessageId(): string {
+  localMessageCounter += 1;
+  return `m${localMessageCounter}`;
+}
+
+function currentTimestamp(): string {
+  return new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+}
+
 export const AskChat: React.FC<AskChatProps> = ({ visitId }) => {
   const [messages, setMessages] = useState<Message[]>([]);
-  const [input, setInput] = useState('');
+  const [input, setInput] = useState(() => {
+    if (typeof window === 'undefined') return '';
+    return sessionStorage.getItem('careRelay_askContext') ?? '';
+  });
   const [isTyping, setIsTyping] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
 
@@ -33,11 +47,7 @@ export const AskChat: React.FC<AskChatProps> = ({ visitId }) => {
 
   // Pre-fill from "Ask About This" in TaskDetail
   useEffect(() => {
-    const ctx = sessionStorage.getItem('careRelay_askContext');
-    if (ctx) {
-      setInput(ctx);
-      sessionStorage.removeItem('careRelay_askContext');
-    }
+    sessionStorage.removeItem('careRelay_askContext');
   }, []);
 
   useEffect(() => {
@@ -46,7 +56,7 @@ export const AskChat: React.FC<AskChatProps> = ({ visitId }) => {
     // Load chat history
     getChatHistory(visitId).then((data) => {
       if (data.messages && data.messages.length > 0) {
-        setMessages(data.messages.map((m: any) => ({
+        setMessages(data.messages.map((m: ChatHistoryMessage) => ({
           id: m.id,
           role: m.role,
           content: m.content,
@@ -58,7 +68,7 @@ export const AskChat: React.FC<AskChatProps> = ({ visitId }) => {
             id: 'm0',
             role: 'assistant',
             content: "Hi! I'm here to help you understand your care plan. What would you like to know?",
-            timestamp: new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }),
+            timestamp: currentTimestamp(),
           }
         ]);
       }
@@ -68,10 +78,10 @@ export const AskChat: React.FC<AskChatProps> = ({ visitId }) => {
   const sendMessageText = async (text: string) => {
     if (!text.trim() || !visitId) return;
     const userMsg: Message = {
-      id: `m${Date.now()}`,
+      id: createLocalMessageId(),
       role: 'user',
       content: text,
-      timestamp: new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }),
+      timestamp: currentTimestamp(),
     };
     setMessages(prev => [...prev, userMsg]);
     setInput('');
@@ -81,18 +91,18 @@ export const AskChat: React.FC<AskChatProps> = ({ visitId }) => {
       const response = await sendChatMessage(text, visitId);
       
       setMessages(prev => [...prev, {
-        id: `m${Date.now()}`,
+        id: createLocalMessageId(),
         role: response.role as 'assistant' | 'emergency',
         content: response.content,
-        timestamp: new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }),
+        timestamp: currentTimestamp(),
       }]);
     } catch (err) {
       console.error('Failed to send message:', err);
       setMessages(prev => [...prev, {
-        id: `m${Date.now()}`,
+        id: createLocalMessageId(),
         role: 'assistant',
         content: 'Sorry, I am having trouble connecting right now. Please try again later.',
-        timestamp: new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }),
+        timestamp: currentTimestamp(),
       }]);
     } finally {
       setIsTyping(false);

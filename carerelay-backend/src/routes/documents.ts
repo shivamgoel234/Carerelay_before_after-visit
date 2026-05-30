@@ -3,7 +3,7 @@ import multer from 'multer';
 import { v4 as uuidv4 } from 'uuid';
 import { AuthRequest, authenticate, requirePatient } from '../middleware/auth';
 import { supabase } from '../lib/supabase';
-import { geminiPro } from '../lib/gemini';
+import { openRouterDocumentJson } from '../lib/openrouter';
 import { buildDocumentAnalysisPrompt } from '../prompts';
 
 const router = Router();
@@ -68,7 +68,7 @@ router.get(
  * Pipeline:
  *   1. Upload file to Supabase Storage
  *   2. Insert document row (status: processing)
- *   3. Run Gemini document analysis
+ *   3. Run OpenRouter document analysis
  *   4. Update document with AI summary + link to task
  *   5. Return the completed document record
  */
@@ -101,6 +101,7 @@ router.post(
       const docType = req.body.type ?? 'Document';
 
       // 1. Upload to Supabase Storage
+      await ensureBucket('carerelay-documents');
       const { error: storageError } = await supabase.storage
         .from('carerelay-documents')
         .upload(storagePath, req.file.buffer, {
@@ -132,38 +133,27 @@ router.post(
         .neq('status', 'rejected')
         .limit(15);
 
-      // 4. Gemini document analysis
+      // 4. OpenRouter document analysis
       let aiSummary: string | null = null;
       let linkedTaskId: string | null = null;
 
       try {
         const prompt = buildDocumentAnalysisPrompt(docType, patient.name, tasks ?? []);
 
-        // Convert buffer to base64 for Gemini
-        const base64Data = req.file.buffer.toString('base64');
-        const mimeType = req.file.mimetype as 'image/jpeg' | 'image/png' | 'image/webp' | 'application/pdf';
-
-        const result = await geminiPro.generateContent([
-          {
-            inlineData: {
-              mimeType,
-              data: base64Data,
-            },
-          },
-          { text: prompt },
-        ]);
-
-        const rawJson = result.response.text();
-        const parsed = JSON.parse(rawJson);
+        const rawJson = await openRouterDocumentJson(prompt, {
+          buffer: req.file.buffer,
+          mimeType: req.file.mimetype,
+        });
+        const parsed = parseJsonResponse(rawJson);
         aiSummary = parsed.summary ?? null;
         linkedTaskId = parsed.linkedTaskId ?? null;
       } catch (aiErr) {
         console.error('[Documents] AI analysis failed:', aiErr);
-        // Non-fatal: document saved without AI summary
+        aiSummary = buildFallbackDocumentSummary(req.file.originalname, docType, req.file.mimetype);
       }
 
       // 5. Update document with AI results
-      const finalStatus = linkedTaskId ? 'linked' : aiSummary ? 'complete' : 'processing';
+      const finalStatus = linkedTaskId ? 'linked' : 'complete';
       const { data: updatedDoc } = await supabase
         .from('documents')
         .update({
@@ -176,7 +166,17 @@ router.post(
         .single();
 
       res.json({
-        document: updatedDoc ?? { id: docId, name: req.file.originalname, status: finalStatus },
+        document: updatedDoc ?? {
+          id: docId,
+          patient_id: patient.id,
+          name: req.file.originalname,
+          type: docType,
+          storage_path: storageError ? undefined : storagePath,
+          ai_summary: aiSummary,
+          linked_task_id: linkedTaskId,
+          status: finalStatus,
+          uploaded_at: new Date().toISOString(),
+        },
       });
     } catch (err) {
       console.error('[POST /patient/upload-document] Error:', err);
@@ -184,5 +184,34 @@ router.post(
     }
   }
 );
+
+function parseJsonResponse(raw: string): any {
+  const trimmed = raw.trim();
+  const withoutFence = trimmed
+    .replace(/^```json\s*/i, '')
+    .replace(/^```\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  return JSON.parse(withoutFence);
+}
+
+function buildFallbackDocumentSummary(filename: string, documentType: string, mimeType: string): string {
+  const fileKind = mimeType === 'application/pdf' ? 'PDF' : 'image';
+  return `${documentType} uploaded successfully as ${filename}. AI extraction is temporarily unavailable, so please review the ${fileKind} details manually or share it with your doctor.`;
+}
+
+async function ensureBucket(bucketName: string): Promise<void> {
+  const { error: getError } = await supabase.storage.getBucket(bucketName);
+  if (!getError) return;
+
+  const { error: createError } = await supabase.storage.createBucket(bucketName, {
+    public: false,
+    fileSizeLimit: 10 * 1024 * 1024,
+  });
+
+  if (createError && !String(createError.message).toLowerCase().includes('already exists')) {
+    console.error(`[Documents] Could not create storage bucket ${bucketName}:`, createError);
+  }
+}
 
 export { router as documentsRouter };

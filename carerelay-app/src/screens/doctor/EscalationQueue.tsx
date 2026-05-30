@@ -3,14 +3,16 @@ import { Phone, Eye, CheckCircle2 } from 'lucide-react';
 import { Escalation } from '../../types';
 import { Button } from '../../components/shared/Button';
 import { cn } from '../../utils/cn';
+import { dismissEscalation, resolveEscalation, type DoctorPatientRecord } from '../../lib/api';
 
 interface EscalationQueueProps {
   escalations: Escalation[];
   onAcknowledge: (id: string, note?: string) => void;
-  patients?: Array<{ id: string; name: string; phone?: string }>;
+  patients?: DoctorPatientRecord[];
+  onSelectPatient?: (patient: DoctorPatientRecord) => void;
 }
 
-export const EscalationQueue: React.FC<EscalationQueueProps> = ({ escalations, onAcknowledge, patients = [] }) => {
+export const EscalationQueue: React.FC<EscalationQueueProps> = ({ escalations, onAcknowledge, patients = [], onSelectPatient }) => {
   const [acknowledging, setAcknowledging] = useState<string | null>(null);
   const [ackNote, setAckNote] = useState('');
   const [filter, setFilter] = useState<'all' | 'critical' | 'high' | 'acknowledged'>('all');
@@ -24,8 +26,18 @@ export const EscalationQueue: React.FC<EscalationQueueProps> = ({ escalations, o
   const handleCallPatient = (patientId: string) => {
     const patient = patients.find(p => p.id === patientId);
     if (patient?.phone) {
-      window.location.href = `tel:${patient.phone}`;
+      window.open(`tel:${patient.phone}`, '_self');
     }
+  };
+
+  const handleResolve = async (id: string) => {
+    await resolveEscalation(id, 'Resolved from escalation queue');
+    onAcknowledge(id, 'Resolved from escalation queue');
+  };
+
+  const handleDismiss = async (id: string) => {
+    await dismissEscalation(id, 'Dismissed from escalation queue');
+    onAcknowledge(id, 'Dismissed from escalation queue');
   };
 
   const severityConfig = {
@@ -137,7 +149,13 @@ export const EscalationQueue: React.FC<EscalationQueueProps> = ({ escalations, o
                           </span>
                         )}
                       </div>
-                      <button className="text-[16px] font-semibold text-[#1B4FD8] hover:underline">
+                      <button
+                        className="text-[16px] font-semibold text-[#1B4FD8] hover:underline"
+                        onClick={() => {
+                          const patient = patients.find(p => p.id === esc.patientId);
+                          if (patient && onSelectPatient) onSelectPatient(patient);
+                        }}
+                      >
                         {esc.patientName}
                       </button>
                     </div>
@@ -162,8 +180,14 @@ export const EscalationQueue: React.FC<EscalationQueueProps> = ({ escalations, o
 
                 {/* Links */}
                 <div className="flex items-center gap-3 mb-3 text-[#1B4FD8] text-[12px] font-medium">
-                  <button className="flex items-center gap-1 hover:underline"><Eye size={13} /> View chat conversation</button>
-                  <button className="flex items-center gap-1 hover:underline"><Eye size={13} /> View patient record</button>
+                  <button className="flex items-center gap-1 hover:underline" onClick={() => {
+                    const patient = patients.find(p => p.id === esc.patientId);
+                    if (patient && onSelectPatient) onSelectPatient(patient);
+                  }}><Eye size={13} /> View chat conversation</button>
+                  <button className="flex items-center gap-1 hover:underline" onClick={() => {
+                    const patient = patients.find(p => p.id === esc.patientId);
+                    if (patient && onSelectPatient) onSelectPatient(patient);
+                  }}><Eye size={13} /> View patient record</button>
                 </div>
 
                 {/* Acknowledged info */}
@@ -208,8 +232,17 @@ export const EscalationQueue: React.FC<EscalationQueueProps> = ({ escalations, o
                       >
                         {isAcking ? 'Cancel' : 'Acknowledge'}
                       </Button>
-                      <button className="text-[13px] text-[#64748B] hover:text-[#0F1D3C] px-2 py-1 hover:bg-[#F1F5F9] rounded-[6px] transition-colors">
+                      <button
+                        className="text-[13px] text-[#64748B] hover:text-[#0F1D3C] px-2 py-1 hover:bg-[#F1F5F9] rounded-[6px] transition-colors"
+                        onClick={() => handleDismiss(esc.id)}
+                      >
                         Dismiss
+                      </button>
+                      <button
+                        className="text-[13px] text-[#0D9488] hover:text-[#0F766E] px-2 py-1 hover:bg-[#F0FDFA] rounded-[6px] transition-colors"
+                        onClick={() => handleResolve(esc.id)}
+                      >
+                        Resolve
                       </button>
                     </div>
                     {(() => {

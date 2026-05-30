@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { CloudUpload, Camera, FolderOpen, FileText, Loader2, CheckCircle2, ChevronRight, RefreshCw, AlertCircle } from 'lucide-react';
-import { getDocuments, uploadDocument, DocumentRecord } from '../../lib/api';
+import { getDocumentDownloadUrl, getDocuments, shareDocument, uploadDocument, DocumentRecord } from '../../lib/api';
 import { Skeleton } from '../../components/shared/Skeleton';
 
 const typeColors: Record<string, { bg: string; text: string }> = {
@@ -27,6 +27,8 @@ export const Documents: React.FC = () => {
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selectedDoc, setSelectedDoc] = useState<DocumentRecord | null>(null);
+  const [sharing, setSharing] = useState(false);
+  const [opening, setOpening] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const fetchDocs = async () => {
@@ -43,7 +45,27 @@ export const Documents: React.FC = () => {
     }
   };
 
-  useEffect(() => { fetchDocs(); }, []);
+  useEffect(() => {
+    let active = true;
+
+    getDocuments()
+      .then((data) => {
+        if (!active) return;
+        setError(null);
+        setDocs(data.documents);
+      })
+      .catch((err) => {
+        console.error('Failed to load documents:', err);
+        if (active) setError('Could not load documents. Please try again.');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -99,6 +121,35 @@ export const Documents: React.FC = () => {
       fileInputRef.current.accept = '.pdf,.jpg,.jpeg,.png,.webp,.heic';
       fileInputRef.current.removeAttribute('capture');
       fileInputRef.current.click();
+    }
+  };
+
+  const handleOpenDocument = async () => {
+    if (!selectedDoc) return;
+    try {
+      setOpening(true);
+      const data = await getDocumentDownloadUrl(selectedDoc.id);
+      window.open(data.url, '_blank', 'noopener,noreferrer');
+    } catch (err) {
+      console.error('Could not open document:', err);
+      setError('Could not open this document file.');
+    } finally {
+      setOpening(false);
+    }
+  };
+
+  const handleShareDocument = async () => {
+    if (!selectedDoc) return;
+    try {
+      setSharing(true);
+      await shareDocument(selectedDoc.id);
+      setError(null);
+      setSelectedDoc(null);
+    } catch (err) {
+      console.error('Could not share document:', err);
+      setError('Could not share document with your doctor.');
+    } finally {
+      setSharing(false);
     }
   };
 
@@ -272,6 +323,15 @@ export const Documents: React.FC = () => {
                 <p className="text-[12px] text-[#64748B] mt-1">{formatDate(selectedDoc.uploaded_at)}</p>
               </div>
             </div>
+            {selectedDoc.storage_path && (
+              <button
+                className="w-full bg-white border border-[#E2E8F0] text-[#1B4FD8] font-semibold py-3 rounded-[10px] hover:border-[#1B4FD8] transition-colors mb-3"
+                onClick={handleOpenDocument}
+                disabled={opening}
+              >
+                {opening ? 'Opening...' : 'Preview / Download File'}
+              </button>
+            )}
 
             {selectedDoc.ai_summary ? (
               <div className="bg-white border border-[#E2E8F0] rounded-[12px] p-4 mb-4">
@@ -294,9 +354,10 @@ export const Documents: React.FC = () => {
 
             <button
               className="w-full bg-[#1B4FD8] text-white font-semibold py-3.5 rounded-[10px] hover:bg-[#1744C0] transition-colors"
-              onClick={() => {/* Future: implement share with doctor via escalation */}}
+              onClick={handleShareDocument}
+              disabled={sharing}
             >
-              Share with Doctor
+              {sharing ? 'Sharing...' : 'Share with Doctor'}
             </button>
           </div>
         </div>

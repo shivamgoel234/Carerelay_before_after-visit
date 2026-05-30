@@ -2,14 +2,22 @@ import React, { useState, useEffect } from 'react';
 import { ChevronLeft, Check, X, Edit3, AlertTriangle, Plus, FileText, RotateCcw, Layers, Loader2 } from 'lucide-react';
 import { Task } from '../../types';
 import { CATEGORY_CONFIG, PRIORITY_CONFIG } from '../../constants/ui';
-import { templatePacks } from '../../constants/templates';
 import { PriorityBadge, CategoryChip, CategoryIcon } from '../../components/shared/Badge';
 import { Avatar } from '../../components/shared/Avatar';
 import { Button } from '../../components/shared/Button';
 import { Modal } from '../../components/shared/Modal';
 import { LinearProgress } from '../../components/shared/ProgressRing';
 import { cn } from '../../utils/cn';
-import { getPendingDrafts, approvePlan } from '../../lib/api';
+import {
+  addDraftTask,
+  applyTemplateToDraft,
+  getPendingDrafts,
+  getTemplates,
+  approvePlan,
+  updateDraftTask,
+  type PendingDraft,
+  type TemplatePackRecord,
+} from '../../lib/api';
 
 interface PlanReviewProps {
   draftId: string;
@@ -19,7 +27,7 @@ interface PlanReviewProps {
 type TaskReviewStatus = 'pending' | 'approved' | 'rejected';
 
 export const PlanReview: React.FC<PlanReviewProps> = ({ draftId, onBack }) => {
-  const [draft, setDraft] = useState<any>(null);
+  const [draft, setDraft] = useState<PendingDraft | null>(null);
   const [loading, setLoading] = useState(true);
   const [taskStatuses, setTaskStatuses] = useState<Record<string, TaskReviewStatus>>({});
   const [editingTask, setEditingTask] = useState<Task | null>(null);
@@ -27,12 +35,16 @@ export const PlanReview: React.FC<PlanReviewProps> = ({ draftId, onBack }) => {
   const [selectedTemplate, setSelectedTemplate] = useState<string | null>(null);
   const [approvedAll, setApprovedAll] = useState(false);
   const [isApproving, setIsApproving] = useState(false);
+  const [templates, setTemplates] = useState<TemplatePackRecord[]>([]);
+  const [editForm, setEditForm] = useState<Partial<Task>>({});
+  const [addingTask, setAddingTask] = useState(false);
+  const [addForm, setAddForm] = useState<Partial<Task>>({ title: '', category: 'education', priority: 'P2', dueDate: 'TBD' });
 
   useEffect(() => {
     let active = true;
     getPendingDrafts().then(data => {
       if (active) {
-        const found = (data.drafts || []).find((d: any) => d.id === draftId);
+        const found = (data.drafts || []).find((draft) => draft.id === draftId);
         setDraft(found || null);
         setLoading(false);
       }
@@ -42,6 +54,12 @@ export const PlanReview: React.FC<PlanReviewProps> = ({ draftId, onBack }) => {
     });
     return () => { active = false; };
   }, [draftId]);
+
+  useEffect(() => {
+    getTemplates()
+      .then((data) => setTemplates(data.templates))
+      .catch((err) => console.error('Failed to load templates:', err));
+  }, []);
 
   const handleApprove = (taskId: string) => {
     setTaskStatuses(p => ({ ...p, [taskId]: 'approved' }));
@@ -55,16 +73,82 @@ export const PlanReview: React.FC<PlanReviewProps> = ({ draftId, onBack }) => {
     if (!draft) return;
     try {
       setIsApproving(true);
-      const allTaskIds = draft.tasks.map((t: any) => t.id);
+      const allTaskIds = draft.tasks.map((task) => task.id);
       await approvePlan(draftId, allTaskIds, [], {});
       const all: Record<string, TaskReviewStatus> = {};
-      draft.tasks.forEach((t: any) => { all[t.id] = 'approved'; });
+      draft.tasks.forEach((task) => { all[task.id] = 'approved'; });
       setTaskStatuses(all);
       setApprovedAll(true);
     } catch (err) {
       console.error('Failed to approve plan:', err);
     } finally {
       setIsApproving(false);
+    }
+  };
+
+  const handleApproveReviewed = async () => {
+    if (!draft) return;
+    try {
+      setIsApproving(true);
+      const approvedIds = draft.tasks
+        .filter((task) => taskStatuses[task.id] !== 'rejected')
+        .map((task) => task.id);
+      const rejectedIds = draft.tasks
+        .filter((task) => taskStatuses[task.id] === 'rejected')
+        .map((task) => task.id);
+      await approvePlan(draftId, approvedIds, rejectedIds, {});
+      setApprovedAll(true);
+    } catch (err) {
+      console.error('Failed to approve reviewed plan:', err);
+    } finally {
+      setIsApproving(false);
+    }
+  };
+
+  const handleSaveEdit = async () => {
+    if (!editingTask || !draft) return;
+    try {
+      const updated = await updateDraftTask(editingTask.id, editForm);
+      setDraft({
+        ...draft,
+        tasks: draft.tasks.map((task) => task.id === editingTask.id ? updated : task),
+      });
+      handleApprove(editingTask.id);
+      setEditingTask(null);
+      setEditForm({});
+    } catch (err) {
+      console.error('Failed to save task edit:', err);
+    }
+  };
+
+  const handleAddTask = async () => {
+    if (!draft || !addForm.title) return;
+    try {
+      const created = await addDraftTask(draft.id, addForm as Partial<Task> & { title: string });
+      setDraft({
+        ...draft,
+        tasks: [...draft.tasks, created],
+        taskCount: draft.taskCount + 1,
+      });
+      setAddingTask(false);
+      setAddForm({ title: '', category: 'education', priority: 'P2', dueDate: 'TBD' });
+    } catch (err) {
+      console.error('Failed to add task:', err);
+    }
+  };
+
+  const handleApplyTemplate = async () => {
+    if (!draft || !selectedTemplate) return;
+    try {
+      const result = await applyTemplateToDraft(draft.id, selectedTemplate);
+      setDraft({
+        ...draft,
+        tasks: [...draft.tasks, ...result.tasks],
+        taskCount: draft.taskCount + result.count,
+      });
+      setShowTemplates(false);
+    } catch (err) {
+      console.error('Failed to apply template:', err);
     }
   };
 
@@ -118,7 +202,10 @@ export const PlanReview: React.FC<PlanReviewProps> = ({ draftId, onBack }) => {
           </div>
           <div className="flex items-center gap-2">
             <Button variant="ghost" size="sm" icon={<Layers size={14} />} onClick={() => setShowTemplates(true)}>Templates</Button>
-            <Button variant="ghost" size="sm" icon={<Plus size={14} />}>Add Task</Button>
+            <Button variant="ghost" size="sm" icon={<Plus size={14} />} onClick={() => setAddingTask(true)}>Add Task</Button>
+            <Button variant="secondary" size="sm" loading={isApproving} onClick={handleApproveReviewed}>
+              Approve Reviewed
+            </Button>
             <Button
               variant="primary"
               size="sm"
@@ -215,7 +302,10 @@ export const PlanReview: React.FC<PlanReviewProps> = ({ draftId, onBack }) => {
                   {status === 'pending' && (
                     <div className="flex items-center gap-1 flex-shrink-0 mt-1">
                       <button
-                        onClick={() => setEditingTask(task)}
+                        onClick={() => {
+                          setEditingTask(task);
+                          setEditForm(task);
+                        }}
                         className="w-8 h-8 rounded-full bg-[#F1F5F9] hover:bg-[#E2E8F0] flex items-center justify-center transition-colors"
                         title="Edit"
                       >
@@ -294,7 +384,7 @@ export const PlanReview: React.FC<PlanReviewProps> = ({ draftId, onBack }) => {
 
           <div>
             <p className="text-[11px] font-semibold text-[#94A3B8] uppercase tracking-wider mb-2">Quick Apply Templates</p>
-            {templatePacks.slice(0, 2).map(tp => (
+            {templates.slice(0, 2).map((tp) => (
               <div key={tp.id} className="flex items-center justify-between mb-2 p-2.5 bg-[#F8FAFC] rounded-[8px] border border-[#E2E8F0]">
                 <div>
                   <p className="text-[12px] font-medium text-[#0F1D3C]">{tp.name.split('—')[0].trim()}</p>
@@ -330,7 +420,8 @@ export const PlanReview: React.FC<PlanReviewProps> = ({ draftId, onBack }) => {
               <div>
                 <label className="text-[12px] font-semibold text-[#64748B] uppercase tracking-wider block mb-1.5">Task Title (Patient-facing)</label>
                 <textarea
-                  defaultValue={editingTask.title}
+                  value={String(editForm.title ?? '')}
+                  onChange={(event) => setEditForm((prev) => ({ ...prev, title: event.target.value }))}
                   rows={2}
                   className="w-full border border-[#E2E8F0] rounded-[10px] p-3 text-[14px] text-[#0F1D3C] resize-none focus:border-[#1B4FD8] outline-none"
                   maxLength={80}
@@ -342,10 +433,11 @@ export const PlanReview: React.FC<PlanReviewProps> = ({ draftId, onBack }) => {
                 <div className="flex gap-2">
                   {(['P0', 'P1', 'P2', 'P3'] as const).map(p => {
                     const pc = PRIORITY_CONFIG[p];
-                    const isSelected = editingTask.priority === p;
+                    const isSelected = editForm.priority === p;
                     return (
                       <button
                         key={p}
+                        onClick={() => setEditForm((prev) => ({ ...prev, priority: p }))}
                         className="flex-1 py-2 rounded-[8px] text-[12px] font-semibold border transition-all"
                         style={{
                           backgroundColor: isSelected ? pc.bg : 'white',
@@ -363,7 +455,8 @@ export const PlanReview: React.FC<PlanReviewProps> = ({ draftId, onBack }) => {
               <div>
                 <label className="text-[12px] font-semibold text-[#64748B] uppercase tracking-wider block mb-1.5">Doctor's Note to Patient</label>
                 <textarea
-                  defaultValue={editingTask.doctorNote || ''}
+                  value={String(editForm.doctorNote ?? '')}
+                  onChange={(event) => setEditForm((prev) => ({ ...prev, doctorNote: event.target.value }))}
                   placeholder={`Add a personal message to ${draft.patient.name.split(' ')[0]} (optional)`}
                   rows={3}
                   className="w-full bg-[#EFF6FF] border border-[#BFDBFE] rounded-[10px] p-3 text-[14px] text-[#0F1D3C] resize-none focus:border-[#1B4FD8] outline-none"
@@ -376,7 +469,7 @@ export const PlanReview: React.FC<PlanReviewProps> = ({ draftId, onBack }) => {
               <Button variant="danger" size="sm">Delete Task</Button>
               <div className="flex gap-2">
                 <Button variant="ghost" size="sm" onClick={() => setEditingTask(null)}>Cancel</Button>
-                <Button variant="primary" size="sm" onClick={() => { handleApprove(editingTask.id); setEditingTask(null); }}>
+                <Button variant="primary" size="sm" onClick={handleSaveEdit}>
                   Save & Approve
                 </Button>
               </div>
@@ -390,7 +483,7 @@ export const PlanReview: React.FC<PlanReviewProps> = ({ draftId, onBack }) => {
         <div className="p-7 pt-4">
           <div className="flex gap-4">
             <div className="w-52 flex-shrink-0 border-r border-[#E2E8F0] pr-4 space-y-1">
-              {templatePacks.map(tp => (
+              {templates.map(tp => (
                 <button
                   key={tp.id}
                   onClick={() => setSelectedTemplate(tp.id)}
@@ -410,7 +503,7 @@ export const PlanReview: React.FC<PlanReviewProps> = ({ draftId, onBack }) => {
             <div className="flex-1">
               {selectedTemplate ? (
                 <div>
-                  {templatePacks.find(tp => tp.id === selectedTemplate)?.tasks.map((t) => (
+                  {templates.find(tp => tp.id === selectedTemplate)?.tasks.map((t) => (
                     <div key={t.title} className="flex items-center gap-3 py-2 border-b border-[#F1F5F9]">
                       <span className="text-base">{CATEGORY_CONFIG[t.category].emoji}</span>
                       <span className="flex-1 text-[13px] text-[#0F1D3C]">{t.title}</span>
@@ -420,8 +513,8 @@ export const PlanReview: React.FC<PlanReviewProps> = ({ draftId, onBack }) => {
                   ))}
                   <div className="mt-4 flex items-center justify-between">
                     <Button variant="ghost" size="sm" onClick={() => setShowTemplates(false)}>Cancel</Button>
-                    <Button variant="primary" size="sm" icon={<Plus size={14} />} onClick={() => setShowTemplates(false)}>
-                      Add {templatePacks.find(tp => tp.id === selectedTemplate)?.taskCount} tasks to plan
+                    <Button variant="primary" size="sm" icon={<Plus size={14} />} onClick={handleApplyTemplate}>
+                      Add {templates.find(tp => tp.id === selectedTemplate)?.taskCount} tasks to plan
                     </Button>
                   </div>
                 </div>
@@ -434,6 +527,34 @@ export const PlanReview: React.FC<PlanReviewProps> = ({ draftId, onBack }) => {
                 </div>
               )}
             </div>
+          </div>
+        </div>
+      </Modal>
+
+      <Modal isOpen={addingTask} onClose={() => setAddingTask(false)} title="Add Task" width="560px">
+        <div className="p-7 pt-4 space-y-4">
+          <input
+            value={String(addForm.title ?? '')}
+            onChange={(event) => setAddForm((prev) => ({ ...prev, title: event.target.value }))}
+            placeholder="Task title"
+            className="w-full border border-[#E2E8F0] rounded-[10px] p-3 text-[14px] outline-none focus:border-[#1B4FD8]"
+          />
+          <input
+            value={String(addForm.dueDate ?? '')}
+            onChange={(event) => setAddForm((prev) => ({ ...prev, dueDate: event.target.value, dueWindow: event.target.value }))}
+            placeholder="Due window"
+            className="w-full border border-[#E2E8F0] rounded-[10px] p-3 text-[14px] outline-none focus:border-[#1B4FD8]"
+          />
+          <textarea
+            value={String(addForm.doctorNote ?? '')}
+            onChange={(event) => setAddForm((prev) => ({ ...prev, doctorNote: event.target.value }))}
+            placeholder="Doctor note"
+            rows={3}
+            className="w-full border border-[#E2E8F0] rounded-[10px] p-3 text-[14px] outline-none resize-none focus:border-[#1B4FD8]"
+          />
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" onClick={() => setAddingTask(false)}>Cancel</Button>
+            <Button icon={<Plus size={14} />} disabled={!addForm.title} onClick={handleAddTask}>Add Task</Button>
           </div>
         </div>
       </Modal>

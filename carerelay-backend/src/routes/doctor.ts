@@ -1,7 +1,7 @@
 import { Router, Response } from 'express';
 import { AuthRequest, authenticate, requireDoctor, getDoctorId } from '../middleware/auth';
 import { supabase } from '../lib/supabase';
-import { geminiPro } from '../lib/gemini';
+import { openRouterJson } from '../lib/openrouter';
 import { buildPreVisitSummaryPrompt } from '../prompts';
 const router = Router();
 
@@ -125,16 +125,34 @@ router.post('/acknowledge-escalation', authenticate, requireDoctor, async (req: 
       return;
     }
 
-    const { error } = await supabase
+    const update = {
+      acknowledged: true,
+      acknowledged_by: doctorId,
+      acknowledged_at: new Date().toISOString(),
+      status: 'acknowledged',
+      ...(note ? { note } : {}),
+    };
+    const fallbackUpdate = {
+      acknowledged: true,
+      acknowledged_by: doctorId,
+      acknowledged_at: update.acknowledged_at,
+      ...(note ? { note } : {}),
+    };
+
+    let { error } = await supabase
       .from('escalations')
-      .update({
-        acknowledged: true,
-        acknowledged_by: doctorId,
-        acknowledged_at: new Date().toISOString(),
-        ...(note ? { note } : {}),
-      })
+      .update(update)
       .eq('id', escalation_id)
       .eq('doctor_id', doctorId); // Security: doctor can only ack their own patient escalations
+
+    if (error && isMissingColumnError(error)) {
+      const retry = await supabase
+        .from('escalations')
+        .update(fallbackUpdate)
+        .eq('id', escalation_id)
+        .eq('doctor_id', doctorId);
+      error = retry.error;
+    }
 
     if (error) throw error;
     res.json({ success: true });
@@ -332,9 +350,8 @@ router.post('/patients/:id/pre-visit-summary', authenticate, requireDoctor, asyn
       compliancePercent
     );
 
-    const result = await geminiPro.generateContent(prompt);
-    const text = result.response.text();
-    const summary = JSON.parse(text);
+    const text = await openRouterJson(prompt, { temperature: 0.1, maxTokens: 1800 });
+    const summary = JSON.parse(cleanJsonResponse(text));
 
     res.json(summary);
   } catch (err) {
@@ -342,5 +359,18 @@ router.post('/patients/:id/pre-visit-summary', authenticate, requireDoctor, asyn
     res.status(500).json({ error: 'Internal server error' });
   }
 });
+
+function cleanJsonResponse(raw: string): string {
+  return raw.trim()
+    .replace(/^```json\s*/i, '')
+    .replace(/^```\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+}
+
+function isMissingColumnError(error: unknown) {
+  const message = String((error as { message?: unknown })?.message ?? error).toLowerCase();
+  return message.includes('column') && (message.includes('does not exist') || message.includes('schema cache'));
+}
 
 export { router as doctorRouter };
