@@ -30,6 +30,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({ activeTab, onTabChange, un
               key={tab.id}
               type="button"
               aria-label={`${tab.label} tab`}
+              data-saathi-target={`${tab.id}_tab`}
               onClick={() => onTabChange(tab.id)}
               className="flex-1 flex flex-col items-center pt-2 pb-3 gap-1 relative transition-all duration-150"
             >

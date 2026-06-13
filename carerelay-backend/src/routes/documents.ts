@@ -19,6 +19,7 @@ const upload = multer({
       'image/png',
       'image/webp',
       'image/heic',
+      'image/heif',
     ];
     if (allowed.includes(file.mimetype)) cb(null, true);
     else cb(new Error('Only PDF and image files are accepted'));
@@ -86,7 +87,7 @@ router.post(
 
       const { data: patient } = await supabase
         .from('patients')
-        .select('id, name')
+        .select('id, name, doctor_id')
         .eq('user_id', req.userId)
         .single();
 
@@ -111,19 +112,21 @@ router.post(
 
       if (storageError) {
         console.error('[Documents] Storage upload error:', storageError);
-        // Non-fatal: continue without storage URL
+        res.status(500).json({ error: 'Could not store document file. Please try again.' });
+        return;
       }
 
       // 2. Insert document record with processing status
-      await supabase.from('documents').insert({
+      const { error: insertError } = await supabase.from('documents').insert({
         id: docId,
         patient_id: patient.id,
         name: req.file.originalname,
         type: docType,
-        storage_path: storageError ? null : storagePath,
+        storage_path: storagePath,
         status: 'processing',
         uploaded_at: new Date().toISOString(),
       });
+      if (insertError) throw insertError;
 
       // 3. Fetch patient's active tasks for context
       const { data: tasks } = await supabase
@@ -138,23 +141,35 @@ router.post(
       let linkedTaskId: string | null = null;
 
       try {
-        const prompt = buildDocumentAnalysisPrompt(docType, patient.name, tasks ?? []);
-
-        const rawJson = await openRouterDocumentJson(prompt, {
-          buffer: req.file.buffer,
-          mimeType: req.file.mimetype,
-        });
-        const parsed = parseJsonResponse(rawJson);
-        aiSummary = parsed.summary ?? null;
-        linkedTaskId = parsed.linkedTaskId ?? null;
+        if (req.file.mimetype.startsWith('image/')) {
+          const prompt = buildDocumentAnalysisPrompt(docType, patient.name, tasks ?? []);
+          const rawJson = await withTimeout(
+            openRouterDocumentJson(prompt, {
+              buffer: req.file.buffer,
+              mimeType: req.file.mimetype,
+            }),
+            20000,
+            'Document AI analysis timed out'
+          );
+          const parsed = parseJsonResponse(rawJson);
+          aiSummary = parsed.summary ?? null;
+          linkedTaskId = parsed.linkedTaskId ?? null;
+        } else {
+          aiSummary = buildFallbackDocumentSummary(req.file.originalname, docType, req.file.mimetype);
+        }
       } catch (aiErr) {
         console.error('[Documents] AI analysis failed:', aiErr);
         aiSummary = buildFallbackDocumentSummary(req.file.originalname, docType, req.file.mimetype);
       }
 
+      const activeTaskIds = new Set((tasks ?? []).map((task: any) => task.id));
+      if (linkedTaskId && !activeTaskIds.has(linkedTaskId)) {
+        linkedTaskId = null;
+      }
+
       // 5. Update document with AI results
       const finalStatus = linkedTaskId ? 'linked' : 'complete';
-      const { data: updatedDoc } = await supabase
+      const { data: updatedDoc, error: updateError } = await supabase
         .from('documents')
         .update({
           ai_summary: aiSummary,
@@ -164,6 +179,17 @@ router.post(
         .eq('id', docId)
         .select()
         .single();
+      if (updateError) throw updateError;
+
+      await safeInsert('notification_events', {
+        id: uuidv4(),
+        patient_id: patient.id,
+        doctor_id: patient.doctor_id,
+        type: 'document_uploaded',
+        title: 'Document uploaded',
+        body: `${req.file.originalname} is available in your documents.`,
+        created_at: new Date().toISOString(),
+      });
 
       res.json({
         document: updatedDoc ?? {
@@ -171,7 +197,7 @@ router.post(
           patient_id: patient.id,
           name: req.file.originalname,
           type: docType,
-          storage_path: storageError ? undefined : storagePath,
+          storage_path: storagePath,
           ai_summary: aiSummary,
           linked_task_id: linkedTaskId,
           status: finalStatus,
@@ -212,6 +238,24 @@ async function ensureBucket(bucketName: string): Promise<void> {
   if (createError && !String(createError.message).toLowerCase().includes('already exists')) {
     console.error(`[Documents] Could not create storage bucket ${bucketName}:`, createError);
   }
+}
+
+async function safeInsert(table: string, row: Record<string, unknown>) {
+  try {
+    await supabase.from(table).insert(row);
+  } catch (err) {
+    console.warn(`[${table}] Optional insert skipped:`, err);
+  }
+}
+
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => reject(new Error(message)), timeoutMs);
+    promise
+      .then((value) => resolve(value))
+      .catch((err) => reject(err))
+      .finally(() => clearTimeout(timeout));
+  });
 }
 
 export { router as documentsRouter };

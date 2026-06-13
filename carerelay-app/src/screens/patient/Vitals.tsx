@@ -11,6 +11,7 @@ export const Vitals: React.FC = () => (
       <iframe
         title="VitalScan AI"
         src="/vitalscan/index.html"
+        allow="camera; microphone"
         className="w-full h-full border-0 bg-white"
       />
     </div>

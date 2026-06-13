@@ -2,8 +2,7 @@ import { Router, Response } from 'express';
 import { v4 as uuidv4 } from 'uuid';
 import { AuthRequest, authenticate, getDoctorId, requireDoctor, requirePatient } from '../middleware/auth';
 import { supabase } from '../lib/supabase';
-import { latestReadings } from '../vitalscan/services/vitals.service.js';
-import { memory as vitalScanMemory } from '../vitalscan/services/store.js';
+import { buildVitalsSummary } from '../services/clinicalIntelligence';
 
 const router = Router();
 
@@ -759,56 +758,6 @@ async function safeUpdateDocument(documentId: string, update: Record<string, unk
   } catch (err) {
     console.warn('[documents] Optional document lifecycle update skipped:', err);
   }
-}
-
-async function buildVitalsSummary(patientId: string) {
-  const { data: link } = await supabase
-    .from('patient_vitalscan_links')
-    .select('vitalscan_user_id')
-    .eq('patient_id', patientId)
-    .maybeSingle();
-  const demoUserId = vitalScanMemory.users[0]?.id;
-  const vitalScanUserId = link?.vitalscan_user_id ?? demoUserId;
-  const readings = vitalScanUserId ? latestReadings(vitalScanUserId) : [];
-
-  return {
-    patientId,
-    source: 'vitalscan-bridge',
-    status: link?.vitalscan_user_id ? 'linked' : 'demo',
-    latest: readings.map((reading: any) => ({
-      vital: reading.vital,
-      label: vitalLabel(reading.vital),
-      value: reading.value,
-      unit: vitalUnit(reading.vital),
-      status: reading.status,
-      measuredAt: new Date(reading.timestamp).toISOString(),
-    })),
-    note: link?.vitalscan_user_id
-      ? 'VitalScan readings are linked to this CareRelay patient.'
-      : 'Showing VitalScan demo readings until this patient is linked to a VitalScan identity.',
-  };
-}
-
-function vitalLabel(vital: string) {
-  const labels: Record<string, string> = {
-    heart: 'Heart Rate',
-    oxygen: 'Blood Oxygen',
-    stress: 'Stress',
-    breath: 'Breathing Rate',
-    bp: 'Blood Pressure',
-  };
-  return labels[vital] ?? vital;
-}
-
-function vitalUnit(vital: string) {
-  const units: Record<string, string> = {
-    heart: 'BPM',
-    oxygen: '%',
-    stress: '/100',
-    breath: 'rpm',
-    bp: 'mmHg',
-  };
-  return units[vital] ?? '';
 }
 
 function isMissingColumnError(error: unknown) {

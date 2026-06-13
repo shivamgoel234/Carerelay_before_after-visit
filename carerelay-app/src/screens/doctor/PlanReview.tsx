@@ -70,7 +70,7 @@ export const PlanReview: React.FC<PlanReviewProps> = ({ draftId, onBack }) => {
   };
 
   const handleApproveAll = async () => {
-    if (!draft) return;
+    if (!draft || !draft.tasks.length) return;
     try {
       setIsApproving(true);
       const allTaskIds = draft.tasks.map((task) => task.id);
@@ -87,7 +87,7 @@ export const PlanReview: React.FC<PlanReviewProps> = ({ draftId, onBack }) => {
   };
 
   const handleApproveReviewed = async () => {
-    if (!draft) return;
+    if (!draft || !draft.tasks.length) return;
     try {
       setIsApproving(true);
       const approvedIds = draft.tasks
@@ -154,6 +154,7 @@ export const PlanReview: React.FC<PlanReviewProps> = ({ draftId, onBack }) => {
 
   const approvedCount = Object.values(taskStatuses).filter(s => s === 'approved').length;
   const totalTasks = draft ? draft.tasks.length : 0;
+  const hasTasks = totalTasks > 0;
   const progress = totalTasks > 0 ? Math.round((approvedCount / totalTasks) * 100) : 0;
 
   const confColor = (c: number) => c >= 0.85 ? '#059669' : c >= 0.70 ? '#D97706' : '#DC2626';
@@ -203,7 +204,14 @@ export const PlanReview: React.FC<PlanReviewProps> = ({ draftId, onBack }) => {
           <div className="flex items-center gap-2">
             <Button variant="ghost" size="sm" icon={<Layers size={14} />} onClick={() => setShowTemplates(true)}>Templates</Button>
             <Button variant="ghost" size="sm" icon={<Plus size={14} />} onClick={() => setAddingTask(true)}>Add Task</Button>
-            <Button variant="secondary" size="sm" loading={isApproving} onClick={handleApproveReviewed}>
+            <Button
+              variant="secondary"
+              size="sm"
+              loading={isApproving}
+              onClick={handleApproveReviewed}
+              disabled={!hasTasks || approvedAll || isApproving}
+              title={!hasTasks ? 'No extracted tasks in this draft.' : undefined}
+            >
               Approve Reviewed
             </Button>
             <Button
@@ -212,7 +220,8 @@ export const PlanReview: React.FC<PlanReviewProps> = ({ draftId, onBack }) => {
               icon={<Check size={14} />}
               loading={isApproving}
               onClick={handleApproveAll}
-              disabled={approvedAll || isApproving}
+              disabled={!hasTasks || approvedAll || isApproving}
+              title={!hasTasks ? 'No extracted tasks in this draft.' : undefined}
             >
               {approvedAll ? 'Plan Approved!' : `Approve All (${totalTasks})`}
             </Button>
@@ -233,6 +242,18 @@ export const PlanReview: React.FC<PlanReviewProps> = ({ draftId, onBack }) => {
                 <p className="text-[15px] font-bold text-[#166534]">Plan approved & sent to {draft.patient.name}!</p>
                 <p className="text-[13px] text-[#166534]/80">Patient will see {totalTasks} tasks in their app</p>
               </div>
+            </div>
+          )}
+
+          {!draft.tasks.length && (
+            <div className="bg-white border border-[#E2E8F0] rounded-[14px] p-8 text-center shadow-sm">
+              <div className="w-12 h-12 rounded-full bg-[#EFF6FF] mx-auto mb-3 flex items-center justify-center">
+                <FileText size={22} className="text-[#1B4FD8]" />
+              </div>
+              <p className="text-[15px] font-bold text-[#0F1D3C]">No extracted tasks in this draft.</p>
+              <p className="text-[13px] text-[#64748B] mt-1">
+                Use Add Task or apply a template pack before approving this plan.
+              </p>
             </div>
           )}
 

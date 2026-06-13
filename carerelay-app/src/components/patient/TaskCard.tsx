@@ -26,11 +26,12 @@ export const TaskCard: React.FC<TaskCardProps> = ({ task, onComplete, onSelect }
   const catColor = getCategoryColor();
   const isOverdue = task.status === 'overdue';
   const isCompleted = completed || task.status === 'completed';
+  const isBlocked = task.status === 'blocked';
   const isUrgent = task.priority === 'P0';
 
   const handleComplete = (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (isCompleted) return;
+    if (isCompleted || isBlocked) return;
     setCompleting(true);
     setTimeout(() => {
       setCompleted(true);
@@ -44,6 +45,7 @@ export const TaskCard: React.FC<TaskCardProps> = ({ task, onComplete, onSelect }
       role="button"
       tabIndex={0}
       aria-label={`Open task: ${task.title}`}
+      data-testid={`patient-task-card-${task.id}`}
       className={cn(
         'bg-white border rounded-[14px] mb-2 mx-4 overflow-hidden cursor-pointer transition-all duration-200',
         'hover:shadow-md group',
@@ -128,12 +130,17 @@ export const TaskCard: React.FC<TaskCardProps> = ({ task, onComplete, onSelect }
         <div className="flex items-center gap-2 flex-shrink-0">
           <button
             type="button"
-            aria-label={isCompleted ? `${task.title} completed` : `Mark ${task.title} complete`}
+            aria-label={isCompleted ? `${task.title} completed` : isBlocked ? `${task.title} reported to doctor` : `Mark ${task.title} complete`}
+            data-testid={`patient-task-complete-${task.id}`}
+            data-saathi-target="task_complete_button"
             onClick={handleComplete}
+            disabled={isBlocked}
             className={cn(
               'w-6 h-6 rounded-full border-2 flex items-center justify-center transition-all duration-300 flex-shrink-0',
               isCompleted
                 ? 'bg-[#0D9488] border-[#0D9488] scale-100'
+                : isBlocked
+                ? 'bg-[#FEF3C7] border-[#D97706] cursor-not-allowed'
                 : completing
                 ? 'bg-[#0D9488] border-[#0D9488] scale-110'
                 : isOverdue
@@ -146,6 +153,9 @@ export const TaskCard: React.FC<TaskCardProps> = ({ task, onComplete, onSelect }
             )}
             {isOverdue && !isCompleted && !completing && (
               <span className="text-[#DC2626] text-[10px] font-bold">!</span>
+            )}
+            {isBlocked && !isCompleted && !completing && (
+              <span className="text-[#D97706] text-[10px] font-bold">!</span>
             )}
           </button>
           <ChevronRight size={14} className="text-[#CBD5E1] group-hover:text-[#1B4FD8] transition-colors" />

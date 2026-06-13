@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ChevronLeft, Eye, CheckCircle2, MessageCircle, Sparkles, Clock, Mic, RotateCcw } from 'lucide-react';
-import { Task } from '../../types';
+import { Task, Visit } from '../../types';
 import { CATEGORY_CONFIG } from '../../constants/ui';
 import { CategoryChip, PriorityBadge, StatusPill } from '../../components/shared/Badge';
 import { Button } from '../../components/shared/Button';
@@ -10,12 +10,13 @@ import { completeTask, blockTask } from '../../lib/api';
 
 interface TaskDetailProps {
   task: Task;
+  visit?: Visit | null;
   onBack: () => void;
-  onComplete: (taskId: string) => void;
+  onTaskPersisted: (taskId: string, status: Task['status'], patch?: Partial<Task>) => void;
   onAskAboutThis?: (taskTitle: string) => void;
 }
 
-export const TaskDetail: React.FC<TaskDetailProps> = ({ task, onBack, onComplete, onAskAboutThis }) => {
+export const TaskDetail: React.FC<TaskDetailProps> = ({ task, visit, onBack, onTaskPersisted, onAskAboutThis }) => {
   const [showCompleteSheet, setShowCompleteSheet] = useState(false);
   const [showCantDoSheet, setShowCantDoSheet] = useState(false);
   const [completionNote, setCompletionNote] = useState('');
@@ -24,6 +25,14 @@ export const TaskDetail: React.FC<TaskDetailProps> = ({ task, onBack, onComplete
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const catConfig = CATEGORY_CONFIG[task.category];
+  const doctorName = visit?.doctor || 'your doctor';
+  const visitDate = visit?.date || 'your approved visit';
+  const doctorInitials = doctorName
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase())
+    .join('') || 'DR';
 
   const handleConfirmComplete = async () => {
     try {
@@ -31,7 +40,7 @@ export const TaskDetail: React.FC<TaskDetailProps> = ({ task, onBack, onComplete
       await completeTask(task.id, completionNote);
       setIsCompleted(true);
       setShowCompleteSheet(false);
-      onComplete(task.id);
+      onTaskPersisted(task.id, 'completed');
     } catch (err) {
       console.error('Failed to complete task:', err);
     } finally {
@@ -45,7 +54,7 @@ export const TaskDetail: React.FC<TaskDetailProps> = ({ task, onBack, onComplete
       setIsSubmitting(true);
       await blockTask(task.id, cantDoReason);
       setShowCantDoSheet(false);
-      onComplete(task.id); // Triggers re-fetch in App
+      onTaskPersisted(task.id, 'blocked', { blockedReason: cantDoReason });
     } catch (err) {
       console.error('Failed to block task:', err);
     } finally {
@@ -120,9 +129,9 @@ export const TaskDetail: React.FC<TaskDetailProps> = ({ task, onBack, onComplete
           <Section icon={<Sparkles size={15} className="text-[#1B4FD8]" />} title="YOUR DOCTOR'S NOTE">
             <div className="bg-white border border-[#E2E8F0] border-l-[3px] border-l-[#1B4FD8] rounded-[10px] p-4">
               <div className="flex items-center gap-2 mb-2">
-                <Avatar initials="PS" size={28} />
+                <Avatar initials={doctorInitials} size={28} />
                 <div>
-                  <p className="text-[13px] font-semibold text-[#0F1D3C]">Dr. Priya Sharma</p>
+                  <p className="text-[13px] font-semibold text-[#0F1D3C]">{doctorName}</p>
                   <p className="text-[11px] text-[#64748B]">Personal note for you</p>
                 </div>
               </div>
@@ -144,7 +153,7 @@ export const TaskDetail: React.FC<TaskDetailProps> = ({ task, onBack, onComplete
               </p>
               <div className="flex items-center gap-2 mt-2 pt-2 border-t border-[#E2E8F0]">
                 <span className="text-[11px] text-[#64748B]">
-                  Visit with Dr. Priya Sharma · 10 May 2026 ·{' '}
+                  Visit with {doctorName} - {visitDate} -{' '}
                   <button className="text-[#1B4FD8] underline underline-offset-2">
                     {task.sourceTimestamp} into recording
                   </button>
@@ -165,12 +174,21 @@ export const TaskDetail: React.FC<TaskDetailProps> = ({ task, onBack, onComplete
               size="lg"
               icon={<CheckCircle2 size={18} />}
               className="mb-3"
+              type="button"
+              data-testid={`patient-task-detail-complete-${task.id}`}
               onClick={() => setShowCompleteSheet(true)}
             >
               Mark as Complete
             </Button>
             <div className="flex gap-2">
-              <Button variant="ghost" fullWidth onClick={() => setShowCantDoSheet(true)} className="text-[#64748B] hover:bg-[#F1F5F9]">
+              <Button
+                variant="ghost"
+                fullWidth
+                type="button"
+                data-testid={`patient-task-detail-block-${task.id}`}
+                onClick={() => setShowCantDoSheet(true)}
+                className="text-[#64748B] hover:bg-[#F1F5F9]"
+              >
                 Can't Do Today
               </Button>
               <Button
@@ -178,6 +196,8 @@ export const TaskDetail: React.FC<TaskDetailProps> = ({ task, onBack, onComplete
                 fullWidth
                 icon={<MessageCircle size={15} />}
                 className="text-[#1B4FD8]"
+                type="button"
+                data-testid={`patient-task-detail-ask-${task.id}`}
                 onClick={() => {
                   if (onAskAboutThis) {
                     onAskAboutThis(task.title);
@@ -207,12 +227,18 @@ export const TaskDetail: React.FC<TaskDetailProps> = ({ task, onBack, onComplete
           <textarea
             value={completionNote}
             onChange={e => setCompletionNote(e.target.value)}
-            placeholder="Add a note (optional) — e.g., took with food, reading was 120/80..."
+            placeholder="Add a note (optional) - e.g., took with food, reading was 120/80..."
+            data-testid={`patient-task-completion-note-${task.id}`}
             className="w-full border border-[#E2E8F0] rounded-[10px] p-3 text-[14px] text-[#0F1D3C] resize-none h-20 mb-4 focus:border-[#1B4FD8] outline-none transition-colors"
           />
-          <Button variant="success" fullWidth size="lg" loading={isSubmitting} onClick={handleConfirmComplete}>
-            Confirm Complete
-          </Button>
+          <div className="space-y-2">
+            <Button variant="success" fullWidth size="lg" type="button" loading={isSubmitting} onClick={handleConfirmComplete} data-testid={`patient-task-confirm-complete-${task.id}`}>
+              Confirm Complete
+            </Button>
+            <Button variant="ghost" fullWidth type="button" onClick={() => setShowCompleteSheet(false)} disabled={isSubmitting} data-testid={`patient-task-cancel-complete-${task.id}`}>
+              Cancel
+            </Button>
+          </div>
         </div>
       </BottomSheet>
 
@@ -237,12 +263,17 @@ export const TaskDetail: React.FC<TaskDetailProps> = ({ task, onBack, onComplete
           </div>
           {(task.priority === 'P0' || task.priority === 'P1') ? (
             <div className="flex items-center gap-2 mb-4 p-3 bg-[#FFFBEB] rounded-[10px] border border-[#FDE68A]">
-              <span className="text-[12px] text-[#92400E]">⚠ Your doctor will be notified (high priority task)</span>
+              <span className="text-[12px] text-[#92400E]">Your doctor will be notified (high priority task)</span>
             </div>
           ) : null}
-          <Button variant="secondary" fullWidth size="lg" loading={isSubmitting} onClick={handleConfirmCantDo} disabled={!cantDoReason}>
-            Confirm
-          </Button>
+          <div className="space-y-2">
+            <Button variant="secondary" fullWidth size="lg" type="button" loading={isSubmitting} onClick={handleConfirmCantDo} disabled={!cantDoReason} data-testid={`patient-task-confirm-block-${task.id}`}>
+              Confirm
+            </Button>
+            <Button variant="ghost" fullWidth type="button" onClick={() => setShowCantDoSheet(false)} disabled={isSubmitting} data-testid={`patient-task-cancel-block-${task.id}`}>
+              Cancel
+            </Button>
+          </div>
         </div>
       </BottomSheet>
     </div>

@@ -103,14 +103,14 @@ async function apiRequest(path, { method = "GET", body } = {}) {
 
 async function ensureSession() {
   if (apiState.accessToken) return;
-  const credentials = { email: "alex@example.com", password: "vitalscan-demo" };
+  const credentials = { email: "carlos@example.com", password: "vitalscan-demo" };
   let session;
   try {
     session = await apiRequest("/auth/login", { method: "POST", body: credentials });
   } catch {
     session = await apiRequest("/auth/register", {
       method: "POST",
-      body: { ...credentials, firstName: "Alex", lastName: "Johnson", timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }
+      body: { ...credentials, firstName: "Carlos", lastName: "Mendoza", timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }
     });
   }
   apiState.accessToken = session.accessToken;
@@ -345,8 +345,8 @@ function renderHome() {
   return `
     <section class="screen-grid">
       <div class="screen-title">
-        <div><h1>Good morning, Alex</h1><p>${new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" })}</p></div>
-        <div class="row"><button class="icon-btn" aria-label="Notifications">${icon("bell")}</button><div class="avatar" aria-label="Profile initials">AJ</div></div>
+        <div><h1>Good morning, Carlos</h1><p>${new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" })}</p></div>
+        <div class="row"><button class="icon-btn" aria-label="Notifications">${icon("bell")}</button><div class="avatar" aria-label="Profile initials">CM</div></div>
       </div>
       <section class="glass pad wellness">
         ${gauge(wellness, 100, 132, wellness >= 80 ? "#00E096" : wellness >= 60 ? "#FFB347" : "#FF4757", "Wellness score", "/100")}
@@ -594,7 +594,7 @@ function renderActiveScan() {
       <h2>${phase}</h2>
       <div class="progress" style="--progress:${progress}%"><span></span></div>
       <p class="muted">${state.scanBackendStatus}. Samples: ${state.scanSamples}. ${remain}s remaining.</p>
-      ${state.scanError ? `<p class="scan-error">${state.scanError}</p>` : `<p class="muted">Place your fingertip gently over the rear camera and keep still.</p>`}
+      ${state.scanError ? `<p class="scan-error">${state.scanError}</p>` : `<p class="muted">Place your fingertip gently over the rear camera and keep still. Laptop webcams may need the demo fallback because they do not have a torch.</p>`}
     </div>
     <section class="glass wave-card">
       <div class="row between"><strong>Live PPG Waveform</strong><span class="badge" style="--status:${quality.color}"><span class="status-dot"></span>${quality.label}</span></div>
@@ -606,6 +606,7 @@ function renderActiveScan() {
     </div>
     <section class="glass pad disclaimer">${icon("info")} Experimental wellness estimate, not a medical diagnosis. Use certified devices for clinical decisions.</section>
     ${state.scanError ? `<button class="cta vital" data-start-scan="true">Retry Camera Scan</button>` : `<button class="cta vital" data-complete-scan="true" ${canComplete ? "" : "disabled"}>${canComplete ? "Complete Real Scan" : "Collecting Signal..."}</button>`}
+    ${state.scanError ? `<button class="ghost" data-demo-scan="true">Show Demo Reading</button>` : `<button class="ghost" data-demo-scan="true">Use Demo Reading for Laptop</button>`}
   </section>`;
 }
 
@@ -698,17 +699,19 @@ async function startRealScan() {
   state.scanBackendStatus = "Connecting to backend";
   render();
 
+  let stream;
   try {
+    stream = await openCameraStream();
     await ensureSession();
     const ws = await openScanSocket();
     const scanType = state.selectedVital === "full" ? "full" : state.selectedVital;
     const session = await wsStartScan(ws, scanType);
-    const stream = await openCameraStream();
     const video = document.getElementById("scanVideo");
     const canvas = document.getElementById("scanCanvas");
     if (!video || !canvas) throw new Error("Scan view is not ready. Please retry.");
     video.srcObject = stream;
     await video.play();
+    await enableTorchIfAvailable(stream);
 
     scanRuntime = {
       active: true,
@@ -731,6 +734,7 @@ async function startRealScan() {
     scanRuntime.animationFrame = requestAnimationFrame(sampleCameraFrame);
     render();
   } catch (error) {
+    if (stream) stream.getTracks().forEach(track => track.stop());
     stopRealScan();
     state.scanStage = "active";
     state.scanStatus = "error";
@@ -792,10 +796,30 @@ async function openCameraStream() {
       audio: false
     });
   } catch {
-    return navigator.mediaDevices.getUserMedia({
-      video: { facingMode: "environment", width: { ideal: 640 }, height: { ideal: 480 } },
-      audio: false
-    });
+    try {
+      return await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "environment", width: { ideal: 640 }, height: { ideal: 480 } },
+        audio: false
+      });
+    } catch {
+      return navigator.mediaDevices.getUserMedia({
+        video: { width: { ideal: 640 }, height: { ideal: 480 } },
+        audio: false
+      });
+    }
+  }
+}
+
+async function enableTorchIfAvailable(stream) {
+  const track = stream.getVideoTracks()[0];
+  if (!track?.getCapabilities) return false;
+  const capabilities = track.getCapabilities();
+  if (!capabilities.torch) return false;
+  try {
+    await track.applyConstraints({ advanced: [{ torch: true }] });
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -981,10 +1005,10 @@ function renderHistory() {
 function renderProfile() {
   return `<section class="screen-grid">
     <div class="screen-title"><h1>My Profile</h1><button class="ghost" data-toggle-edit="true">${state.profileEditing ? "Done" : "Edit"}</button></div>
-    <section class="glass pad profile-hero"><div class="avatar">AJ</div><h2>Alex Johnson</h2><p class="muted">Male - 28 years old - Member since Jan 2025</p></section>
+    <section class="glass pad profile-hero"><div class="avatar">CM</div><h2>Carlos Mendoza</h2><p class="muted">Male - 54 years old - Member since clinic onboarding</p></section>
     <div class="three-col"><div class="glass pad"><div class="display-num" style="font-size:30px">${state.readings.length}</div><span class="muted">Total Scans</span></div><div class="glass pad"><div class="display-num" style="font-size:30px;color:#00E096">${computeWellness()}</div><span class="muted">Wellness Score</span></div><div class="glass pad"><div class="display-num" style="font-size:30px">0</div><span class="muted">Active Alerts</span></div></div>
-    <section class="glass pad"><div class="section-title">Health Profile</div>${profileRows([["Age","28 years"],["Height","178 cm"],["Weight","75 kg"],["Sex","Male"],["Activity Level","Moderate"]])}</section>
-    <section class="glass pad"><div class="section-title">Medical Context</div>${profileRows([["Known Conditions","None reported"],["Medications","None reported"],["Family History","Edit"]])}</section>
+    <section class="glass pad"><div class="section-title">Health Profile</div>${profileRows([["Age","54 years"],["Height","178 cm"],["Weight","75 kg"],["Sex","Male"],["Activity Level","Moderate"]])}</section>
+    <section class="glass pad"><div class="section-title">Medical Context</div>${profileRows([["Known Conditions","Type 2 Diabetes, Hypertension"],["Medications","Metformin, Lisinopril"],["Family History","Edit"]])}</section>
     <section class="glass pad"><div class="section-title">Settings</div>${["Notification Preferences","Measurement Reminders","Units (Metric / Imperial)","Health Goals","Privacy & Data Storage","Export All My Data"].map(x => `<div class="settings-row"><span>${x}</span><span>${icon("chevron")}</span></div>`).join("")}</section>
     <section class="glass pad disclaimer">${icon("info")} This app uses camera-based photoplethysmography to estimate health metrics for personal wellness tracking. Results are not intended for medical diagnosis, treatment decisions, or emergency assessment.</section>
   </section>`;
@@ -999,7 +1023,7 @@ function renderPdf() {
   const vitals = ["heart","oxygen","stress","breath","bp"];
   return `<section class="screen-grid">
     <div class="screen-title no-print"><button class="ghost" data-tab="analytics">Back</button><h1>Generate Health Report</h1><button class="cta" data-print="true">Generate and Download PDF</button></div>
-    <article class="pdf-page"><div style="text-align:center">${gauge(computeWellness(),100,130,"#00E096","Wellness","/100")}<h2>VitalScan AI</h2><h3>Personal Health Report</h3><p>Patient: Alex Johnson - Age 28 - Male</p><p>Report period: Last 7 days - Report ID: ${id}</p></div><div class="disclaimer glass pad">This report is generated by AI-assisted measurement and is intended for personal wellness monitoring only. It does not constitute a medical diagnosis. Please consult a licensed healthcare provider for clinical evaluation.</div></article>
+    <article class="pdf-page"><div style="text-align:center">${gauge(computeWellness(),100,130,"#00E096","Wellness","/100")}<h2>VitalScan AI</h2><h3>Personal Health Report</h3><p>Patient: Carlos Mendoza - Age 54 - Male</p><p>Report period: Last 7 days - Report ID: ${id}</p></div><div class="disclaimer glass pad">This report is generated by AI-assisted measurement and is intended for personal wellness monitoring only. It does not constitute a medical diagnosis. Please consult a licensed healthcare provider for clinical evaluation.</div></article>
     <article class="pdf-page"><h2>Health Summary</h2><div class="pdf-grid">${vitals.map(v => `<div class="pdf-cell"><strong>${THEME.vitals[v].name}</strong><br>${plainValue(latest(v))}<br>${statusMeta(latest(v)?.status || "none").label}</div>`).join("")}</div><p>Total measurements: ${state.readings.length}</p><ul><li>Latest readings are mostly within typical wellness ranges.</li><li>SpO2 has been stable this week.</li><li>Stress and heart rate can rise together during busy periods.</li></ul></article>
     ${vitals.map((v,i) => `<article class="pdf-page"><h2>Page ${i+3}: ${THEME.vitals[v].name}</h2><p>Latest: ${plainValue(latest(v))}</p><p>${interpretation(v, latest(v))}</p><p>Trend analysis: Stable. Recommendations: rest before measuring, hydrate, and repeat at consistent times.</p></article>`).join("")}
     <article class="pdf-page"><h2>AI Insights</h2><p>Stress and heart rate show a strong positive correlation in the demo data. This may reflect weekly schedule patterns.</p><p>Next measurement suggestion: repeat a resting scan tomorrow morning.</p></article>
@@ -1055,6 +1079,10 @@ document.addEventListener("click", event => {
     startRealScan();
   }
   if (target.dataset.completeScan) completeRealScan();
+  if (target.dataset.demoScan) {
+    stopRealScan();
+    completeScan();
+  }
   if (target.dataset.range) {
     state.range = target.dataset.range;
     render();

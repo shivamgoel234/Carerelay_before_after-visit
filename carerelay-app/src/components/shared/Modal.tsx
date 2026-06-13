@@ -95,8 +95,16 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({ isOpen, onClose, child
           <div className="w-10 h-1 bg-[#CBD5E1] rounded-full" />
         </div>
         {title && (
-          <div className="px-6 pt-2 pb-4 border-b border-[#E2E8F0]">
+          <div className="px-6 pt-2 pb-4 border-b border-[#E2E8F0] flex items-center justify-between gap-3">
             <h2 className="text-[17px] font-bold text-[#0F1D3C]">{title}</h2>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={`Close ${title}`}
+              className="h-9 w-9 rounded-full bg-[#F1F5F9] flex items-center justify-center text-[#64748B] hover:bg-[#E2E8F0]"
+            >
+              <X size={16} />
+            </button>
           </div>
         )}
         {children}

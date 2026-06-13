@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ChevronLeft, FileText, AlertTriangle, TrendingUp, Activity, Clock } from 'lucide-react';
+import { ChevronLeft, FileText, AlertTriangle, TrendingUp, Activity, Clock, Shield, CheckCircle2, Radio } from 'lucide-react';
 import { PreVisitSummary } from '../../types';
 import { Avatar } from '../../components/shared/Avatar';
 import { Button } from '../../components/shared/Button';
@@ -8,14 +8,19 @@ import { PriorityBadge, StatusPill, CategoryIcon } from '../../components/shared
 import { cn } from '../../utils/cn';
 import {
   generatePreVisitSummary,
+  getPatientClinicalIntelligence,
   getPatientChatHistory,
   getPatientDetail,
   getPatientDocuments,
   type ChatHistoryMessage,
+  type ClinicalIntelligenceResponse,
   type DoctorEscalationRecord,
   type DoctorPatientDetailTask,
   type DoctorPatientRecord,
   type DocumentRecord,
+  type RecoveryTimelineEvent,
+  type RiskLevel,
+  type TimelineSeverity,
 } from '../../lib/api';
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
 
@@ -34,16 +39,26 @@ function getTimeAgo(date: Date): string {
 interface PatientDetailProps {
   patient: DoctorPatientRecord;
   onBack: () => void;
+  initialTab?: DetailTab;
+  refreshKey?: number;
 }
 
-type DetailTab = 'overview' | 'plan' | 'chat' | 'documents';
+export type DetailTab = 'overview' | 'plan' | 'timeline' | 'chat' | 'documents';
 
-export const PatientDetail: React.FC<PatientDetailProps> = ({ patient, onBack }) => {
-  const [activeTab, setActiveTab] = useState<DetailTab>('overview');
+type ClinicalLoadState =
+  | { status: 'loading'; data: null; error: null }
+  | { status: 'ready'; data: ClinicalIntelligenceResponse; error: null }
+  | { status: 'error'; data: null; error: string };
+
+const CLINICAL_INTELLIGENCE_ERROR = 'Clinical intelligence unavailable. Patient activity is still visible below.';
+
+export const PatientDetail: React.FC<PatientDetailProps> = ({ patient, onBack, initialTab = 'overview', refreshKey = 0 }) => {
+  const [activeTab, setActiveTab] = useState<DetailTab>(initialTab);
   const [tasks, setTasks] = useState<DoctorPatientDetailTask[]>([]);
   const [escalations, setEscalations] = useState<DoctorEscalationRecord[]>([]);
   const [chatMessages, setChatMessages] = useState<ChatHistoryMessage[]>([]);
   const [documents, setDocuments] = useState<DocumentRecord[]>([]);
+  const [clinicalState, setClinicalState] = useState<ClinicalLoadState>({ status: 'loading', data: null, error: null });
   const [loading, setLoading] = useState(true);
   const [nextAppointmentDate] = useState(() =>
     new Date(Date.now() + 86400000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
@@ -73,25 +88,41 @@ export const PatientDetail: React.FC<PatientDetailProps> = ({ patient, onBack })
   };
 
   React.useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab, patient.id]);
+
+  React.useEffect(() => {
     let active = true;
+    setLoading(true);
+    setClinicalState({ status: 'loading', data: null, error: null });
     Promise.all([
       getPatientDetail(patient.id),
       getPatientChatHistory(patient.id).catch(() => ({ messages: [] })),
-      getPatientDocuments(patient.id).catch(() => ({ documents: [] }))
-    ]).then(([detailData, chatData, docsData]) => {
+      getPatientDocuments(patient.id).catch(() => ({ documents: [] })),
+      getPatientClinicalIntelligence(patient.id)
+        .then((data): ClinicalLoadState => ({ status: 'ready', data, error: null }))
+        .catch((err): ClinicalLoadState => {
+          console.error('Failed to load clinical intelligence', err);
+          return { status: 'error', data: null, error: CLINICAL_INTELLIGENCE_ERROR };
+        })
+    ]).then(([detailData, chatData, docsData, intelligenceData]) => {
       if (active) {
         setTasks(detailData.tasks || []);
         setEscalations(detailData.escalations || []);
         setChatMessages(chatData.messages || []);
         setDocuments(docsData.documents || []);
+        setClinicalState(intelligenceData);
         setLoading(false);
       }
     }).catch(err => {
       console.error('Failed to fetch patient data', err);
-      if (active) setLoading(false);
+      if (active) {
+        setClinicalState({ status: 'error', data: null, error: CLINICAL_INTELLIGENCE_ERROR });
+        setLoading(false);
+      }
     });
     return () => { active = false; };
-  }, [patient.id]);
+  }, [patient.id, refreshKey]);
 
   const completed = tasks.filter(t => t.status === 'completed').length;
   const total = tasks.length || 1;
@@ -142,6 +173,7 @@ export const PatientDetail: React.FC<PatientDetailProps> = ({ patient, onBack })
   const tabs: { id: DetailTab; label: string }[] = [
     { id: 'overview', label: 'Overview' },
     { id: 'plan', label: 'Action Plan' },
+    { id: 'timeline', label: 'Recovery Timeline' },
     { id: 'chat', label: 'Chat Transcripts' },
     { id: 'documents', label: 'Documents' },
   ];
@@ -149,6 +181,10 @@ export const PatientDetail: React.FC<PatientDetailProps> = ({ patient, onBack })
   const eventColors: Record<string, string> = {
     complete: '#059669', overdue: '#DC2626', escalation: '#7C3AED', upload: '#0891B2', doctor: '#1B4FD8',
   };
+  const clinicalLoading = clinicalState.status === 'loading';
+  const clinicalError = clinicalState.status === 'error' ? clinicalState.error : null;
+  const riskRadar = clinicalState.status === 'ready' ? clinicalState.data.riskRadar : undefined;
+  const timeline = clinicalState.status === 'ready' ? clinicalState.data.recoveryTimeline : undefined;
 
   return (
     <div className="flex-1 flex flex-col overflow-hidden bg-[#F8FAFC]">
@@ -157,16 +193,16 @@ export const PatientDetail: React.FC<PatientDetailProps> = ({ patient, onBack })
         <button onClick={onBack} className="flex items-center gap-1 text-[#1B4FD8] text-[13px] font-medium mb-3 hover:opacity-80">
           <ChevronLeft size={16} /> Patients
         </button>
-        <div className="flex items-start justify-between">
-          <div className="flex items-center gap-4">
+        <div className="flex items-start justify-between gap-4 flex-wrap">
+          <div className="flex items-center gap-4 min-w-0">
             <Avatar initials={patient.avatar} size={56} />
-            <div>
+            <div className="min-w-0">
               <h1 className="text-[24px] font-bold text-[#0F1D3C]">{patient.name}</h1>
               <p className="text-[13px] text-[#64748B]">Age {patient.age} · {patient.dob} · {patient.conditions.join(', ')}</p>
               <p className="text-[12px] text-[#94A3B8] mt-0.5">Patient since {patientSince}</p>
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             {escalations.filter(e => !e.acknowledged).length > 0 && (
               <Button variant="danger" size="sm" icon={<AlertTriangle size={14} />}>
                 View Escalations ({escalations.filter(e => !e.acknowledged).length})
@@ -186,13 +222,13 @@ export const PatientDetail: React.FC<PatientDetailProps> = ({ patient, onBack })
         </div>
 
         {/* Tabs */}
-        <div className="flex items-end gap-0 mt-4 border-b -mb-5 border-[#E2E8F0]">
+        <div className="flex items-end gap-0 mt-4 border-b -mb-5 border-[#E2E8F0] overflow-x-auto">
           {tabs.map(tab => (
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
               className={cn(
-                'px-4 py-2.5 text-[14px] font-medium border-b-2 transition-all mr-1',
+                'px-4 py-2.5 text-[14px] font-medium border-b-2 transition-all mr-1 whitespace-nowrap flex-shrink-0',
                 activeTab === tab.id
                   ? 'text-[#1B4FD8] border-[#1B4FD8]'
                   : 'text-[#64748B] border-transparent hover:text-[#0F1D3C]'
@@ -210,6 +246,14 @@ export const PatientDetail: React.FC<PatientDetailProps> = ({ patient, onBack })
           <div className="flex gap-5 p-6">
             {/* Left column */}
             <div className="flex-1 space-y-5">
+              <RiskRadarCard
+                radar={riskRadar}
+                fallbackLevel={patient.risk_level}
+                loading={loading || clinicalLoading}
+                error={clinicalError}
+                onOpenTimeline={() => setActiveTab('timeline')}
+              />
+
               {/* Compliance card */}
               <div className="rounded-[16px] p-5 text-white" style={{ background: 'linear-gradient(135deg, #0F1D3C 0%, #1B4FD8 100%)' }}>
                 <p className="text-[11px] font-semibold tracking-widest uppercase text-white/70 mb-2">PLAN COMPLIANCE</p>
@@ -343,6 +387,15 @@ export const PatientDetail: React.FC<PatientDetailProps> = ({ patient, onBack })
               )}
             </div>
           </div>
+        )}
+
+        {activeTab === 'timeline' && (
+          <RecoveryTimelinePanel
+            events={timeline}
+            loading={loading || clinicalLoading}
+            error={clinicalError}
+            patientName={patient.name}
+          />
         )}
 
         {activeTab === 'chat' && (
@@ -520,3 +573,226 @@ export const PatientDetail: React.FC<PatientDetailProps> = ({ patient, onBack })
     </div>
   );
 };
+
+const riskVisuals: Record<RiskLevel, { color: string; bg: string; label: string }> = {
+  low: { color: '#059669', bg: '#F0FDF4', label: 'Low' },
+  medium: { color: '#D97706', bg: '#FFFBEB', label: 'Medium' },
+  high: { color: '#DC2626', bg: '#FEF2F2', label: 'High' },
+  critical: { color: '#B91C1C', bg: '#FEF2F2', label: 'Critical' },
+};
+
+const severityVisuals: Record<TimelineSeverity, { color: string; bg: string }> = {
+  info: { color: '#2563EB', bg: '#EFF6FF' },
+  success: { color: '#059669', bg: '#F0FDF4' },
+  warning: { color: '#D97706', bg: '#FFFBEB' },
+  critical: { color: '#DC2626', bg: '#FEF2F2' },
+};
+
+const RiskRadarCard: React.FC<{
+  radar?: ClinicalIntelligenceResponse['riskRadar'];
+  fallbackLevel: DoctorPatientRecord['risk_level'];
+  loading: boolean;
+  error?: string | null;
+  onOpenTimeline: () => void;
+}> = ({ radar, fallbackLevel, loading, error, onOpenTimeline }) => {
+  const level: RiskLevel = radar?.level ?? (fallbackLevel === 'high' ? 'high' : fallbackLevel === 'medium' ? 'medium' : 'low');
+  const visual = riskVisuals[level];
+
+  if (loading && !radar) {
+    return (
+      <div className="bg-white border border-[#E2E8F0] rounded-[14px] p-5 shadow-sm">
+        <div className="flex items-center gap-3">
+          <div className="h-11 w-11 rounded-full bg-[#F1F5F9]" />
+          <div className="space-y-2 flex-1">
+            <div className="h-4 w-40 rounded bg-[#F1F5F9]" />
+            <div className="h-3 w-64 rounded bg-[#F1F5F9]" />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <section className="bg-white border border-[#E2E8F0] rounded-[14px] p-5 shadow-sm">
+      <div className="flex items-start justify-between gap-4">
+        <div className="flex items-start gap-3">
+          <div className="w-11 h-11 rounded-[12px] flex items-center justify-center" style={{ backgroundColor: visual.bg }}>
+            <Shield size={20} style={{ color: visual.color }} />
+          </div>
+          <div>
+            <div className="flex items-center gap-2 mb-1">
+              <p className="text-[15px] font-bold text-[#0F1D3C]">Care follow-up risk</p>
+              <span
+                className="text-[11px] font-bold px-2 py-0.5 rounded-full"
+                style={{ backgroundColor: visual.bg, color: visual.color }}
+              >
+                {radar ? visual.label : `${visual.label} profile`}
+              </span>
+            </div>
+            <p className="text-[13px] text-[#475569] leading-relaxed max-w-2xl">
+              {radar?.summary ?? 'Using the clinic profile risk until live follow-up signals are available.'}
+            </p>
+          </div>
+        </div>
+        <div className="text-right flex-shrink-0">
+          {radar ? (
+            <>
+              <p className="text-[32px] font-bold leading-none" style={{ color: visual.color }}>{radar.score}</p>
+              <p className="text-[11px] font-semibold text-[#64748B] mt-1">0-100 score</p>
+            </>
+          ) : (
+            <>
+              <p className="text-[18px] font-bold leading-none" style={{ color: visual.color }}>{visual.label}</p>
+              <p className="text-[11px] font-semibold text-[#64748B] mt-1">Profile fallback</p>
+            </>
+          )}
+        </div>
+      </div>
+
+      {error && (
+        <div className="mt-4 rounded-[12px] border border-[#FDE68A] bg-[#FFFBEB] px-4 py-3 flex items-start gap-2">
+          <AlertTriangle size={15} className="text-[#D97706] mt-0.5 flex-shrink-0" />
+          <p className="text-[12px] font-medium text-[#92400E] leading-relaxed">{error}</p>
+        </div>
+      )}
+
+      {radar && (
+        <div className="mt-4 grid grid-cols-[1.2fr_1fr] gap-4">
+          <div className="rounded-[12px] bg-[#F8FAFC] border border-[#E2E8F0] p-4">
+            <p className="text-[12px] font-bold text-[#0F1D3C] mb-3">Why this patient needs attention</p>
+            {radar.factors.length ? (
+              <div className="space-y-2">
+                {radar.factors.slice(0, 4).map((factor) => {
+                  const factorVisual = severityVisuals[factor.severity];
+                  return (
+                    <div key={factor.id} className="flex items-start gap-2">
+                      <span className="mt-1.5 h-2 w-2 rounded-full flex-shrink-0" style={{ backgroundColor: factorVisual.color }} />
+                      <div className="min-w-0">
+                        <p className="text-[13px] font-semibold text-[#0F1D3C]">{factor.label}</p>
+                        <p className="text-[12px] text-[#64748B] leading-snug">{factor.description}</p>
+                      </div>
+                      <span className="ml-auto text-[11px] font-semibold text-[#64748B]">+{factor.scoreImpact}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="text-[13px] text-[#64748B]">No major risk factors in the current follow-up data.</p>
+            )}
+          </div>
+
+          <div className="rounded-[12px] bg-white border border-[#E2E8F0] p-4">
+            <p className="text-[12px] font-bold text-[#0F1D3C] mb-3">Recommended actions</p>
+            <div className="space-y-2.5">
+              {radar.recommendedActions.slice(0, 4).map((action) => (
+                <div key={action} className="flex items-start gap-2">
+                  <CheckCircle2 size={14} className="text-[#0D9488] mt-0.5 flex-shrink-0" />
+                  <p className="text-[12px] text-[#334155] leading-snug">{action}</p>
+                </div>
+              ))}
+            </div>
+            <button
+              className="mt-4 text-[12px] font-semibold text-[#1B4FD8] hover:underline"
+              onClick={onOpenTimeline}
+            >
+              Open recovery timeline
+            </button>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+};
+
+const RecoveryTimelinePanel: React.FC<{
+  events?: RecoveryTimelineEvent[];
+  loading: boolean;
+  error?: string | null;
+  patientName: string;
+}> = ({ events, loading, error, patientName }) => (
+  <div className="p-6">
+    <div className="bg-white border border-[#E2E8F0] rounded-[14px] shadow-sm overflow-hidden">
+      <div className="px-5 py-4 border-b border-[#E2E8F0] flex items-center justify-between">
+        <div>
+          <h3 className="text-[16px] font-bold text-[#0F1D3C]">Closed-loop recovery timeline</h3>
+          <p className="text-[13px] text-[#64748B] mt-0.5">Recording, plan, tasks, documents, vitals, and doctor response in one chain.</p>
+        </div>
+        <span className="text-[12px] font-semibold text-[#1B4FD8] bg-[#EFF6FF] px-2.5 py-1 rounded-full">
+          {error ? 'Unavailable' : `${events?.length ?? 0} events`}
+        </span>
+      </div>
+
+      {loading ? (
+        <div className="p-6 space-y-4">
+          {[1, 2, 3].map((item) => (
+            <div key={item} className="flex items-start gap-3">
+              <div className="h-8 w-8 rounded-full bg-[#F1F5F9]" />
+              <div className="space-y-2 flex-1">
+                <div className="h-4 w-56 rounded bg-[#F1F5F9]" />
+                <div className="h-3 w-96 rounded bg-[#F1F5F9]" />
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : error ? (
+        <div className="py-16 px-8 text-center">
+          <div className="w-14 h-14 rounded-full bg-[#FFFBEB] flex items-center justify-center mx-auto mb-3">
+            <AlertTriangle size={24} className="text-[#D97706]" />
+          </div>
+          <p className="text-[16px] font-bold text-[#0F1D3C]">Recovery timeline unavailable</p>
+          <p className="text-[13px] text-[#64748B] mt-1">{error}</p>
+        </div>
+      ) : events?.length ? (
+        <div className="p-6">
+          <div className="relative">
+            <div className="absolute left-[15px] top-2 bottom-2 w-px bg-[#E2E8F0]" />
+            <div className="space-y-4">
+              {events.map((item) => {
+                const visual = severityVisuals[item.severity];
+                return (
+                  <article key={item.id} className="relative flex items-start gap-4">
+                    <div
+                      className="relative z-10 w-8 h-8 rounded-full border-4 border-white flex items-center justify-center"
+                      style={{ backgroundColor: visual.bg }}
+                    >
+                      <Radio size={13} style={{ color: visual.color }} />
+                    </div>
+                    <div className="flex-1 min-w-0 rounded-[12px] border border-[#E2E8F0] bg-[#F8FAFC] px-4 py-3">
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <p className="text-[14px] font-bold text-[#0F1D3C]">{item.title}</p>
+                          <p className="text-[13px] text-[#475569] leading-relaxed mt-0.5">{item.description}</p>
+                        </div>
+                        <div className="text-right flex-shrink-0">
+                          <p className="text-[11px] font-semibold text-[#64748B]">{formatTimelineDate(item.occurredAt)}</p>
+                          <p className="text-[10px] font-mono text-[#94A3B8] mt-1">{item.type}</p>
+                        </div>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="py-16 px-8 text-center">
+          <div className="w-14 h-14 rounded-full bg-[#EFF6FF] flex items-center justify-center mx-auto mb-3">
+            <Activity size={24} className="text-[#1B4FD8]" />
+          </div>
+          <p className="text-[16px] font-bold text-[#0F1D3C]">No recovery events yet</p>
+          <p className="text-[13px] text-[#64748B] mt-1">Once {patientName} has a recorded visit, approved plan, task activity, documents, vitals, or escalations, they will appear here.</p>
+        </div>
+      )}
+    </div>
+  </div>
+);
+
+function formatTimelineDate(value: string) {
+  return new Date(value).toLocaleString('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}

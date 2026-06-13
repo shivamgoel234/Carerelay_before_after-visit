@@ -3,6 +3,11 @@ import { AuthRequest, authenticate, requireDoctor, getDoctorId } from '../middle
 import { supabase } from '../lib/supabase';
 import { openRouterJson } from '../lib/openrouter';
 import { buildPreVisitSummaryPrompt } from '../prompts';
+import {
+  buildClinicalIntelligence,
+  buildRecoveryTimelineForPatient,
+  buildRiskRadarForPatient,
+} from '../services/clinicalIntelligence';
 const router = Router();
 
 /**
@@ -66,6 +71,27 @@ router.get('/dashboard', authenticate, requireDoctor, async (req: AuthRequest, r
         )
       : 0;
 
+    const riskSummaries = await Promise.all(
+      patientIds.map(async (patientId: string) => {
+        try {
+          const radar = await buildRiskRadarForPatient(patientId);
+          return [
+            patientId,
+            {
+              score: radar.score,
+              level: radar.level,
+              label: radar.label,
+              topReason: radar.factors[0]?.label ?? radar.summary,
+            },
+          ] as const;
+        } catch (err) {
+          console.warn('[GET /doctor/dashboard] Risk radar fallback:', err);
+          return [patientId, null] as const;
+        }
+      })
+    );
+    const riskByPatient = new Map(riskSummaries);
+
     res.json({
       kpis: {
         avgCompliance,
@@ -76,6 +102,7 @@ router.get('/dashboard', authenticate, requireDoctor, async (req: AuthRequest, r
       patients: (patients ?? []).map((p: any) => ({
         ...p,
         stats: tasksByPatient[p.id] ?? { completed: 0, total: 0, overdue: 0 },
+        riskRadar: riskByPatient.get(p.id) ?? undefined,
       })),
       escalations: (escalations ?? []).slice(0, 10),
     });
@@ -218,6 +245,57 @@ router.get('/patients/:id', authenticate, requireDoctor, async (req: AuthRequest
   } catch (err) {
     console.error('[GET /doctor/patients/:id] Error:', err);
     res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+router.get('/patients/:id/recovery-timeline', authenticate, requireDoctor, async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const patientId = String(req.params.id);
+    const patient = await loadDoctorPatient(req.userId!, patientId);
+    if (!patient) {
+      res.status(404).json({ error: 'Patient not found or unauthorized' });
+      return;
+    }
+
+    const events = await buildRecoveryTimelineForPatient(patientId);
+    res.json({ events });
+  } catch (err) {
+    console.error('[GET /doctor/patients/:id/recovery-timeline] Error:', err);
+    res.status(500).json({ error: 'Could not load recovery timeline' });
+  }
+});
+
+router.get('/patients/:id/risk-radar', authenticate, requireDoctor, async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const patientId = String(req.params.id);
+    const patient = await loadDoctorPatient(req.userId!, patientId);
+    if (!patient) {
+      res.status(404).json({ error: 'Patient not found or unauthorized' });
+      return;
+    }
+
+    const riskRadar = await buildRiskRadarForPatient(patientId);
+    res.json({ riskRadar });
+  } catch (err) {
+    console.error('[GET /doctor/patients/:id/risk-radar] Error:', err);
+    res.status(500).json({ error: 'Could not load risk radar' });
+  }
+});
+
+router.get('/patients/:id/clinical-intelligence', authenticate, requireDoctor, async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const patientId = String(req.params.id);
+    const patient = await loadDoctorPatient(req.userId!, patientId);
+    if (!patient) {
+      res.status(404).json({ error: 'Patient not found or unauthorized' });
+      return;
+    }
+
+    const intelligence = await buildClinicalIntelligence(patientId);
+    res.json(intelligence);
+  } catch (err) {
+    console.error('[GET /doctor/patients/:id/clinical-intelligence] Error:', err);
+    res.status(500).json({ error: 'Could not load clinical intelligence' });
   }
 });
 
@@ -366,6 +444,17 @@ function cleanJsonResponse(raw: string): string {
     .replace(/^```\s*/i, '')
     .replace(/\s*```$/i, '')
     .trim();
+}
+
+async function loadDoctorPatient(authUserId: string, patientId: string) {
+  const doctorId = await getDoctorId(authUserId);
+  const { data } = await supabase
+    .from('patients')
+    .select('id')
+    .eq('id', patientId)
+    .eq('doctor_id', doctorId)
+    .single();
+  return data;
 }
 
 function isMissingColumnError(error: unknown) {

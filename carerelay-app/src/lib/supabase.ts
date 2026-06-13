@@ -14,3 +14,10 @@ export async function getAuthToken(): Promise<string | null> {
   const { data: { session } } = await supabase.auth.getSession();
   return session?.access_token ?? null;
 }
+
+/** Refreshes the current Supabase session and returns the new Bearer token. */
+export async function refreshAuthToken(): Promise<string | null> {
+  const { data: { session }, error } = await supabase.auth.refreshSession();
+  if (error) return null;
+  return session?.access_token ?? null;
+}

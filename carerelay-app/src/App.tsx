@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { LoginScreen } from './screens/auth/LoginScreen';
 import { PatientHome } from './screens/patient/PatientHome';
 import { TaskDetail } from './screens/patient/TaskDetail';
@@ -7,12 +7,14 @@ import { Documents } from './screens/patient/Documents';
 import { AskChat } from './screens/patient/AskChat';
 import { Vitals } from './screens/patient/Vitals';
 import { BottomNav, PatientTab } from './components/patient/BottomNav';
+import { SaathiFloatingButton } from './components/patient/SaathiFloatingButton';
+import { SaathiPanel } from './components/patient/SaathiPanel';
 import { DoctorSidebar, DoctorTab } from './components/doctor/DoctorSidebar';
 import { DoctorDashboard } from './screens/doctor/DoctorDashboard';
 import { DoctorInbox } from './screens/doctor/DoctorInbox';
 import { PlanReview } from './screens/doctor/PlanReview';
 import { PatientPortfolio } from './screens/doctor/PatientPortfolio';
-import { PatientDetail } from './screens/doctor/PatientDetail';
+import { PatientDetail, type DetailTab } from './screens/doctor/PatientDetail';
 import { EscalationQueue } from './screens/doctor/EscalationQueue';
 import { TemplateLibrary } from './screens/doctor/TemplateLibrary';
 import { DoctorSettings } from './screens/doctor/DoctorSettings';
@@ -31,15 +33,8 @@ import {
 
 type ToastItem = { id: string; type: 'success' | 'error' | 'warning' | 'info'; message: string };
 type AppRole = 'patient' | 'doctor';
-type RealtimeEscalationRow = {
-  id: string;
-  patient_id: string;
-  severity: Escalation['severity'];
-  message: string;
-  created_at: string;
-  acknowledged?: boolean;
-  type?: string;
-};
+type SelectedPatientView = { patient: DoctorPatientRecord; initialTab?: DetailTab };
+const DOCTOR_DASHBOARD_FALLBACK_POLL_MS = 10000;
 
 // Splash screen
 const SplashScreen: React.FC<{ onDone: () => void }> = ({ onDone }) => {
@@ -78,23 +73,54 @@ export default function App() {
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
   const [currentPatientProfile, setCurrentPatientProfile] = useState<PatientDashboardPatient | null>(null);
   const [currentVisit, setCurrentVisit] = useState<Visit | undefined>(undefined);
+  const [saathiOpen, setSaathiOpen] = useState(false);
+  const [activeGuideTarget, setActiveGuideTarget] = useState<string | null>(null);
 
   // Doctor state
   const [doctorTab, setDoctorTab] = useState<DoctorTab>('dashboard');
   const [reviewingDraftId, setReviewingDraftId] = useState<string | null>(null);
-  const [selectedPatient, setSelectedPatient] = useState<DoctorPatientRecord | null>(null);
+  const [selectedPatientView, setSelectedPatientView] = useState<SelectedPatientView | null>(null);
+  const [patientDetailRefreshKey, setPatientDetailRefreshKey] = useState(0);
+  const [doctorRealtimeDegraded, setDoctorRealtimeDegraded] = useState(false);
   const [doctorKpis, setDoctorKpis] = useState<DoctorDashboardKpis | undefined>(undefined);
   const [doctorPatients, setDoctorPatients] = useState<DoctorPatientRecord[]>([]);
   const doctorPatientsRef = useRef<DoctorPatientRecord[]>([]);
+  const selectedPatientViewRef = useRef<SelectedPatientView | null>(null);
+  const knownEscalationIdsRef = useRef<Set<string>>(new Set());
+  const doctorDashboardRefreshRef = useRef<ReturnType<typeof window.setTimeout> | undefined>(undefined);
+  const patientDashboardRefreshRef = useRef<ReturnType<typeof window.setTimeout> | undefined>(undefined);
 
-  const addToast = (type: ToastItem['type'], message: string) => {
+  const addToast = useCallback((type: ToastItem['type'], message: string) => {
     const id = Date.now().toString();
     setToasts(prev => [...prev, { id, type, message }]);
-  };
+  }, []);
 
-  const dismissToast = (id: string) => {
+  const dismissToast = useCallback((id: string) => {
     setToasts(prev => prev.filter(t => t.id !== id));
-  };
+  }, []);
+
+  const resetRoleState = useCallback(() => {
+    setTasks([]);
+    setEscalations([]);
+    setPatientTab('tasks');
+    setSelectedTask(null);
+    setCurrentPatientProfile(null);
+    setCurrentVisit(undefined);
+    setSaathiOpen(false);
+    setActiveGuideTarget(null);
+    setDoctorTab('dashboard');
+    setReviewingDraftId(null);
+    setSelectedPatientView(null);
+    setPatientDetailRefreshKey((value) => value + 1);
+    setDoctorKpis(undefined);
+    setDoctorPatients([]);
+    setDoctorRealtimeDegraded(false);
+    knownEscalationIdsRef.current = new Set();
+    if (doctorDashboardRefreshRef.current) {
+      window.clearTimeout(doctorDashboardRefreshRef.current);
+      doctorDashboardRefreshRef.current = undefined;
+    }
+  }, []);
 
   // Load Auth Session — role driven ONLY by Supabase auth state
   useEffect(() => {
@@ -107,6 +133,7 @@ export default function App() {
     // Ongoing auth changes (sign in, sign out, token refresh)
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === 'SIGNED_OUT' || !session) {
+        resetRoleState();
         setRole(null);
       } else {
         const userRole = session.user?.user_metadata?.role as AppRole | undefined;
@@ -117,11 +144,76 @@ export default function App() {
     });
 
     return () => subscription.unsubscribe();
-  }, []);
+  }, [resetRoleState]);
 
   useEffect(() => {
     doctorPatientsRef.current = doctorPatients;
   }, [doctorPatients]);
+
+  useEffect(() => {
+    selectedPatientViewRef.current = selectedPatientView;
+  }, [selectedPatientView]);
+
+  const handleSignOut = useCallback(async (mode: 'signout' | 'switch' = 'signout') => {
+    try {
+      await supabase.auth.signOut();
+    } catch (err) {
+      console.error('Failed to sign out:', err);
+    } finally {
+      resetRoleState();
+      setRole(null);
+      addToast('info', mode === 'switch' ? 'Choose a role to continue.' : 'Signed out.');
+    }
+  }, [addToast, resetRoleState]);
+
+  const refreshDoctorDashboard = useCallback(async (
+    reason = 'manual',
+    options: { notifyNewEscalation?: boolean; refreshSelectedPatient?: boolean } = {}
+  ) => {
+    const previousIds = knownEscalationIdsRef.current;
+    const data = await getDoctorDashboard();
+    const newOpenEscalation = data.escalations.some((item) => !item.acknowledged && !previousIds.has(item.id));
+
+    setEscalations(data.escalations);
+    setDoctorKpis(data.kpis);
+    setDoctorPatients(data.patients);
+    knownEscalationIdsRef.current = new Set(data.escalations.map((item) => item.id));
+
+    const currentView = selectedPatientViewRef.current;
+    if (currentView) {
+      const updatedPatient = data.patients.find((item) => item.id === currentView.patient.id);
+      if (updatedPatient) {
+        setSelectedPatientView((prev) =>
+          prev && prev.patient.id === updatedPatient.id ? { ...prev, patient: updatedPatient } : prev
+        );
+      }
+      if (options.refreshSelectedPatient) {
+        setPatientDetailRefreshKey((value) => value + 1);
+      }
+    }
+
+    if (options.notifyNewEscalation && newOpenEscalation) {
+      addToast('warning', 'New escalation received!');
+    }
+
+    console.log(`[doctor-dashboard] refreshed: ${reason}`);
+    return data;
+  }, [addToast]);
+
+  const scheduleDoctorDashboardRefresh = useCallback((
+    reason = 'scheduled',
+    options: { notifyNewEscalation?: boolean; refreshSelectedPatient?: boolean } = {}
+  ) => {
+    if (doctorDashboardRefreshRef.current) {
+      window.clearTimeout(doctorDashboardRefreshRef.current);
+    }
+    doctorDashboardRefreshRef.current = window.setTimeout(() => {
+      refreshDoctorDashboard(reason, options).catch((err) => {
+        console.error('Failed to refresh doctor dashboard:', err);
+        addToast('error', 'Could not refresh doctor dashboard.');
+      });
+    }, 350);
+  }, [addToast, refreshDoctorDashboard]);
 
   // Fetch initial data based on role
   useEffect(() => {
@@ -139,12 +231,7 @@ export default function App() {
             setCurrentVisit(data.currentVisit ?? undefined);
           }
         } else if (role === 'doctor') {
-          const data = await getDoctorDashboard();
-          if (active) {
-            setEscalations(data.escalations);
-            setDoctorKpis(data.kpis);
-            setDoctorPatients(data.patients);
-          }
+          await refreshDoctorDashboard('initial-load');
         }
       } catch (err) {
         console.error('Failed to load dashboard:', err);
@@ -157,39 +244,128 @@ export default function App() {
     loadData();
 
     let channel: Parameters<typeof supabase.removeChannel>[0] | undefined;
+    let closingRealtime = false;
+    let realtimeWarningShown = false;
     if (role === 'doctor') {
       channel = supabase.channel('doctor-escalations')
         .on('postgres_changes', { event: '*', schema: 'public', table: 'escalations' }, (payload) => {
           console.log('Realtime escalation update:', payload);
-          if (payload.eventType === 'INSERT') {
-            const newEsc = payload.new as RealtimeEscalationRow;
-            // Look up patient name from already-loaded doctorPatients state
-            // doctorPatients is loaded at role=doctor bootstrap — see loadData() above
-            const knownPatient = doctorPatientsRef.current.find((patient) => patient.id === newEsc.patient_id);
-            const mappedEsc: Escalation = {
-              id: newEsc.id,
-              patientId: newEsc.patient_id,
-              patientName: knownPatient?.name ?? `Patient ${newEsc.patient_id.slice(0, 4)}`,
-              severity: newEsc.severity,
-              message: newEsc.message,
-              time: new Date(newEsc.created_at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }),
-              acknowledged: newEsc.acknowledged ?? false,
-              type: newEsc.type || 'SYSTEM_ALERT',
-            };
-            setEscalations(prev => [mappedEsc, ...prev]);
-            addToast('warning', 'New escalation received!');
-          } else if (payload.eventType === 'UPDATE') {
-            setEscalations(prev => prev.map(e => e.id === payload.new.id ? { ...e, acknowledged: payload.new.acknowledged ?? false } : e));
-          }
+          scheduleDoctorDashboardRefresh(`realtime-${payload.eventType}`, {
+            notifyNewEscalation: payload.eventType === 'INSERT',
+            refreshSelectedPatient: true,
+          });
         })
-        .subscribe();
+        .subscribe((status) => {
+          console.log('Doctor realtime status:', status);
+          if (status === 'SUBSCRIBED') {
+            setDoctorRealtimeDegraded(false);
+            realtimeWarningShown = false;
+          }
+          if (status === 'CLOSED' && closingRealtime) return;
+          if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+            setDoctorRealtimeDegraded(true);
+            if (!realtimeWarningShown) {
+              addToast('warning', 'Realtime updates paused. Periodic refresh is active.');
+              realtimeWarningShown = true;
+            }
+          }
+        });
     }
 
     return () => { 
       active = false; 
+      closingRealtime = true;
       if (channel) supabase.removeChannel(channel);
     };
-  }, [role]);
+  }, [addToast, refreshDoctorDashboard, role, scheduleDoctorDashboardRefresh]);
+
+  useEffect(() => {
+    if (role !== 'doctor') return;
+
+    const poll = window.setInterval(() => {
+      refreshDoctorDashboard('fallback-poll').catch((err) => {
+        console.error('Doctor dashboard fallback refresh failed:', err);
+      });
+    }, DOCTOR_DASHBOARD_FALLBACK_POLL_MS);
+
+    const refreshOnResume = () => {
+      refreshDoctorDashboard('resume').catch((err) => {
+        console.error('Doctor dashboard resume refresh failed:', err);
+      });
+    };
+
+    window.addEventListener('focus', refreshOnResume);
+    window.addEventListener('online', refreshOnResume);
+    return () => {
+      window.clearInterval(poll);
+      window.removeEventListener('focus', refreshOnResume);
+      window.removeEventListener('online', refreshOnResume);
+    };
+  }, [refreshDoctorDashboard, role]);
+
+  useEffect(() => {
+    if (role !== 'patient' || !currentPatientProfile?.id) return;
+
+    let active = true;
+    const patientId = currentPatientProfile.id;
+
+    const scheduleRefresh = () => {
+      if (patientDashboardRefreshRef.current) {
+        window.clearTimeout(patientDashboardRefreshRef.current);
+      }
+
+      patientDashboardRefreshRef.current = window.setTimeout(async () => {
+        try {
+          const data = await getPatientDashboard();
+          if (!active) return;
+          setTasks(data.tasks);
+          setCurrentPatientProfile(data.patient);
+          setCurrentVisit(data.currentVisit ?? undefined);
+        } catch (err) {
+          console.error('Failed to refresh patient dashboard after realtime update:', err);
+        }
+      }, 250);
+    };
+
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === 'visible') scheduleRefresh();
+    };
+
+    const channel = supabase.channel(`patient-care-plan-${patientId}`)
+      .on('postgres_changes', {
+        event: '*',
+        schema: 'public',
+        table: 'tasks',
+        filter: `patient_id=eq.${patientId}`,
+      }, scheduleRefresh)
+      .on('postgres_changes', {
+        event: '*',
+        schema: 'public',
+        table: 'visits',
+        filter: `patient_id=eq.${patientId}`,
+      }, scheduleRefresh)
+      .subscribe((status) => {
+        if (status === 'CHANNEL_ERROR') {
+          console.error('Patient care plan realtime channel failed.');
+        }
+      });
+
+    window.addEventListener('focus', scheduleRefresh);
+    window.addEventListener('online', scheduleRefresh);
+    document.addEventListener('visibilitychange', refreshWhenVisible);
+
+    return () => {
+      active = false;
+      if (patientDashboardRefreshRef.current) {
+        window.clearTimeout(patientDashboardRefreshRef.current);
+        patientDashboardRefreshRef.current = undefined;
+      }
+      window.removeEventListener('focus', scheduleRefresh);
+      window.removeEventListener('online', scheduleRefresh);
+      document.removeEventListener('visibilitychange', refreshWhenVisible);
+      supabase.removeChannel(channel);
+    };
+  }, [role, currentPatientProfile?.id]);
 
   // handleLogin is called after successful Supabase signInWithPassword
   // It sets the role directly (for demo accounts that may not have user_metadata.role)
@@ -221,17 +397,55 @@ export default function App() {
     }
   };
 
+  const handleTaskDetailPersisted = (taskId: string, status: Task['status'], patch: Partial<Task> = {}) => {
+    setTasks(prev => prev.map(t =>
+      t.id === taskId
+        ? {
+            ...t,
+            ...patch,
+            status,
+            completedAt: status === 'completed'
+              ? new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+              : undefined,
+          }
+        : t
+    ));
+    setSelectedTask(null);
+    addToast(
+      status === 'completed' ? 'success' : 'warning',
+      status === 'completed'
+        ? 'Task marked complete! Great work keeping yourself healthy.'
+        : 'Your doctor has been notified about this blocked task.'
+    );
+  };
+
+  const handleSaathiHighlight = (target: string | null) => {
+    setActiveGuideTarget(target);
+    if (target) {
+      window.setTimeout(() => {
+        setActiveGuideTarget(prev => prev === target ? null : prev);
+      }, 4500);
+    }
+  };
+
   const handleAcknowledgeEscalation = async (id: string, note?: string) => {
     try {
       await acknowledgeEscalation(id, note);
-      setEscalations(prev => prev.map(e =>
-        e.id === id
-          ? { ...e, acknowledged: true, acknowledgedBy: 'Dr. Sharma', acknowledgedAt: 'Just now' }
-          : e
-      ));
+      await refreshDoctorDashboard('acknowledge-escalation', { refreshSelectedPatient: true });
+      addToast('success', 'Escalation acknowledged.');
     } catch (err) {
       console.error('Failed to acknowledge:', err);
       addToast('error', 'Failed to acknowledge escalation.');
+    }
+  };
+
+  const handleEscalationChanged = async () => {
+    try {
+      await refreshDoctorDashboard('escalation-action', { refreshSelectedPatient: true });
+      addToast('success', 'Escalation status updated.');
+    } catch (err) {
+      console.error('Failed to refresh after escalation action:', err);
+      addToast('error', 'Escalation updated, but refresh failed.');
     }
   };
 
@@ -239,14 +453,14 @@ export default function App() {
     setReviewingDraftId(draftId);
   };
 
-  const handlePatientSelect = (patient: DoctorPatientRecord) => {
-    setSelectedPatient(patient);
+  const handlePatientSelect = (patient: DoctorPatientRecord, initialTab: DetailTab = 'overview') => {
+    setSelectedPatientView({ patient, initialTab });
   };
 
   const handleDoctorNavigate = (tab: DoctorTab) => {
     setDoctorTab(tab);
     setReviewingDraftId(null);
-    setSelectedPatient(null);
+    setSelectedPatientView(null);
   };
 
   // Splash
@@ -277,13 +491,30 @@ export default function App() {
             maxHeight: '100vh',
           }}
         >
+          {!selectedTask && (
+            <div className="absolute right-3 top-3 z-40 flex items-center gap-1">
+              <button
+                onClick={() => handleSignOut('switch')}
+                className="rounded-full bg-white/90 border border-[#E2E8F0] px-2.5 py-1 text-[10px] font-semibold text-[#1B4FD8] shadow-sm backdrop-blur"
+              >
+                Switch role
+              </button>
+              <button
+                onClick={() => handleSignOut('signout')}
+                className="rounded-full bg-white/90 border border-[#E2E8F0] px-2.5 py-1 text-[10px] font-semibold text-[#64748B] shadow-sm backdrop-blur"
+              >
+                Sign out
+              </button>
+            </div>
+          )}
           {/* Main content */}
-          <div className="flex-1 overflow-hidden relative">
+          <div className={`flex-1 overflow-hidden relative ${activeGuideTarget ? `saathi-guide-active saathi-guide-${activeGuideTarget}` : ''}`}>
             {selectedTask ? (
               <TaskDetail
                 task={tasks.find(t => t.id === selectedTask.id) || selectedTask}
+                visit={currentVisit}
                 onBack={() => setSelectedTask(null)}
-                onComplete={handleTaskComplete}
+                onTaskPersisted={handleTaskDetailPersisted}
                 onAskAboutThis={(taskTitle) => {
                   setSelectedTask(null);
                   setPatientTab('ask');
@@ -304,7 +535,7 @@ export default function App() {
             ) : patientTab === 'docs' ? (
               <Documents />
             ) : patientTab === 'ask' ? (
-              <AskChat visitId={currentVisit?.id} />
+              <AskChat visit={currentVisit} />
             ) : (
               <Vitals />
             )}
@@ -316,6 +547,21 @@ export default function App() {
               activeTab={patientTab}
               onTabChange={setPatientTab}
             />
+          )}
+          {!selectedTask && (
+            <>
+              <SaathiFloatingButton onClick={() => setSaathiOpen(true)} isActive={saathiOpen} />
+              <SaathiPanel
+                isOpen={saathiOpen}
+                activeTab={patientTab}
+                onClose={() => {
+                  setSaathiOpen(false);
+                  handleSaathiHighlight(null);
+                }}
+                onNavigate={setPatientTab}
+                onHighlightTarget={handleSaathiHighlight}
+              />
+            </>
           )}
         </div>
         <ToastContainer toasts={toasts} onDismiss={dismissToast} />
@@ -332,24 +578,31 @@ export default function App() {
         onTabChange={(tab) => {
           setDoctorTab(tab);
           setReviewingDraftId(null);
-          setSelectedPatient(null);
+          setSelectedPatientView(null);
         }}
         pendingCount={doctorKpis?.pendingReview || 0}
         escalationCount={escalations.filter(e => !e.acknowledged).length}
+        onSwitchRole={() => handleSignOut('switch')}
+        onSignOut={() => handleSignOut('signout')}
       />
 
       {/* Main content area */}
       <div className="flex-1 flex flex-col overflow-hidden">
         {/* Top bar */}
-        <div className="bg-white border-b border-[#E2E8F0] px-6 py-0 flex items-center justify-between h-14 flex-shrink-0">
+        <div className="bg-white border-b border-[#E2E8F0] px-4 sm:px-6 py-2 flex items-center justify-between gap-2 min-h-14 flex-shrink-0 flex-wrap">
           <div className="flex items-center gap-2">
             <h2 className="text-[16px] font-semibold text-[#0F1D3C] capitalize">
-              {reviewingDraftId ? 'Plan Review' : selectedPatient ? selectedPatient.name : doctorTab}
+              {reviewingDraftId ? 'Plan Review' : selectedPatientView ? selectedPatientView.patient.name : doctorTab}
             </h2>
+            {doctorRealtimeDegraded && (
+              <span className="text-[11px] font-semibold text-[#92400E] bg-[#FFFBEB] border border-[#FDE68A] rounded-full px-2 py-0.5">
+                Realtime fallback
+              </span>
+            )}
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 flex-wrap">
             <button
-              onClick={() => { setDoctorTab('templates'); setReviewingDraftId(null); setSelectedPatient(null); }}
+              onClick={() => { setDoctorTab('templates'); setReviewingDraftId(null); setSelectedPatientView(null); }}
               className="text-[13px] font-semibold text-white bg-[#1B4FD8] px-3 py-1.5 rounded-[8px] hover:bg-[#1744C0] transition-colors"
             >
               + New Plan
@@ -364,10 +617,12 @@ export default function App() {
               draftId={reviewingDraftId}
               onBack={() => setReviewingDraftId(null)}
             />
-          ) : selectedPatient ? (
+          ) : selectedPatientView ? (
             <PatientDetail
-              patient={selectedPatient}
-              onBack={() => setSelectedPatient(null)}
+              patient={selectedPatientView.patient}
+              initialTab={selectedPatientView.initialTab}
+              refreshKey={patientDetailRefreshKey}
+              onBack={() => setSelectedPatientView(null)}
             />
           ) : doctorTab === 'dashboard' ? (
             <DoctorDashboard onNavigate={handleDoctorNavigate} escalations={escalations} kpis={doctorKpis} patients={doctorPatients} />
@@ -376,7 +631,13 @@ export default function App() {
           ) : doctorTab === 'patients' ? (
             <PatientPortfolio onSelectPatient={handlePatientSelect} patients={doctorPatients} />
           ) : doctorTab === 'escalations' ? (
-            <EscalationQueue escalations={escalations} onAcknowledge={handleAcknowledgeEscalation} patients={doctorPatients} onSelectPatient={(patient) => handlePatientSelect(patient)} />
+            <EscalationQueue
+              escalations={escalations}
+              onAcknowledge={handleAcknowledgeEscalation}
+              onEscalationChanged={handleEscalationChanged}
+              patients={doctorPatients}
+              onSelectPatient={handlePatientSelect}
+            />
           ) : doctorTab === 'templates' ? (
             <TemplateLibrary />
           ) : (

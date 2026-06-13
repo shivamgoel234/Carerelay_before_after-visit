@@ -7,18 +7,19 @@ import { dismissEscalation, resolveEscalation, type DoctorPatientRecord } from '
 
 interface EscalationQueueProps {
   escalations: Escalation[];
-  onAcknowledge: (id: string, note?: string) => void;
+  onAcknowledge: (id: string, note?: string) => void | Promise<void>;
+  onEscalationChanged?: (id: string) => void | Promise<void>;
   patients?: DoctorPatientRecord[];
-  onSelectPatient?: (patient: DoctorPatientRecord) => void;
+  onSelectPatient?: (patient: DoctorPatientRecord, initialTab?: 'overview' | 'chat') => void;
 }
 
-export const EscalationQueue: React.FC<EscalationQueueProps> = ({ escalations, onAcknowledge, patients = [], onSelectPatient }) => {
+export const EscalationQueue: React.FC<EscalationQueueProps> = ({ escalations, onAcknowledge, onEscalationChanged, patients = [], onSelectPatient }) => {
   const [acknowledging, setAcknowledging] = useState<string | null>(null);
   const [ackNote, setAckNote] = useState('');
   const [filter, setFilter] = useState<'all' | 'critical' | 'high' | 'acknowledged'>('all');
 
-  const handleAcknowledge = (id: string) => {
-    onAcknowledge(id, ackNote.trim() || undefined);
+  const handleAcknowledge = async (id: string) => {
+    await onAcknowledge(id, ackNote.trim() || undefined);
     setAcknowledging(null);
     setAckNote('');
   };
@@ -32,12 +33,12 @@ export const EscalationQueue: React.FC<EscalationQueueProps> = ({ escalations, o
 
   const handleResolve = async (id: string) => {
     await resolveEscalation(id, 'Resolved from escalation queue');
-    onAcknowledge(id, 'Resolved from escalation queue');
+    await onEscalationChanged?.(id);
   };
 
   const handleDismiss = async (id: string) => {
     await dismissEscalation(id, 'Dismissed from escalation queue');
-    onAcknowledge(id, 'Dismissed from escalation queue');
+    await onEscalationChanged?.(id);
   };
 
   const severityConfig = {
@@ -47,10 +48,11 @@ export const EscalationQueue: React.FC<EscalationQueueProps> = ({ escalations, o
     low: { color: '#64748B', bg: '#F8FAFC', label: '⚪ LOW', border: 4 },
   };
 
+  const unacknowledgedEscalations = escalations.filter(e => !e.acknowledged);
   const counts = {
-    all: escalations.length,
-    critical: escalations.filter(e => e.severity === 'critical' && !e.acknowledged).length,
-    high: escalations.filter(e => e.severity === 'high' && !e.acknowledged).length,
+    all: unacknowledgedEscalations.length,
+    critical: unacknowledgedEscalations.filter(e => e.severity === 'critical').length,
+    high: unacknowledgedEscalations.filter(e => e.severity === 'high').length,
     acknowledged: escalations.filter(e => e.acknowledged).length,
   };
 
@@ -153,7 +155,7 @@ export const EscalationQueue: React.FC<EscalationQueueProps> = ({ escalations, o
                         className="text-[16px] font-semibold text-[#1B4FD8] hover:underline"
                         onClick={() => {
                           const patient = patients.find(p => p.id === esc.patientId);
-                          if (patient && onSelectPatient) onSelectPatient(patient);
+                          if (patient && onSelectPatient) onSelectPatient(patient, 'overview');
                         }}
                       >
                         {esc.patientName}
@@ -182,11 +184,11 @@ export const EscalationQueue: React.FC<EscalationQueueProps> = ({ escalations, o
                 <div className="flex items-center gap-3 mb-3 text-[#1B4FD8] text-[12px] font-medium">
                   <button className="flex items-center gap-1 hover:underline" onClick={() => {
                     const patient = patients.find(p => p.id === esc.patientId);
-                    if (patient && onSelectPatient) onSelectPatient(patient);
+                    if (patient && onSelectPatient) onSelectPatient(patient, 'chat');
                   }}><Eye size={13} /> View chat conversation</button>
                   <button className="flex items-center gap-1 hover:underline" onClick={() => {
                     const patient = patients.find(p => p.id === esc.patientId);
-                    if (patient && onSelectPatient) onSelectPatient(patient);
+                    if (patient && onSelectPatient) onSelectPatient(patient, 'overview');
                   }}><Eye size={13} /> View patient record</button>
                 </div>
 

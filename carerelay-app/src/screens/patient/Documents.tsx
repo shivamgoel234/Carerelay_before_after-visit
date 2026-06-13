@@ -10,6 +10,16 @@ const typeColors: Record<string, { bg: string; text: string }> = {
   'Document': { bg: '#F1F5F9', text: '#64748B' },
 };
 
+function getErrorMessage(err: unknown, fallback: string) {
+  const raw = err instanceof Error ? err.message : String(err ?? '');
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed.error || fallback;
+  } catch {
+    return raw && raw.length < 180 ? raw : fallback;
+  }
+}
+
 function formatDate(dateStr: string): string {
   const d = new Date(dateStr);
   const now = new Date();
@@ -21,6 +31,12 @@ function formatDate(dateStr: string): string {
   return `Uploaded ${formatted} · ${diffDays} days ago`;
 }
 
+const PROCESSING_STALE_MS = 30 * 60 * 1000;
+
+function isProcessingStale(doc: DocumentRecord): boolean {
+  return doc.status === 'processing' && Date.now() - new Date(doc.uploaded_at).getTime() > PROCESSING_STALE_MS;
+}
+
 export const Documents: React.FC = () => {
   const [docs, setDocs] = useState<DocumentRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -29,11 +45,13 @@ export const Documents: React.FC = () => {
   const [selectedDoc, setSelectedDoc] = useState<DocumentRecord | null>(null);
   const [sharing, setSharing] = useState(false);
   const [opening, setOpening] = useState(false);
+  const [success, setSuccess] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const fetchDocs = async () => {
     try {
       setError(null);
+      setSuccess(null);
       setLoading(true);
       const data = await getDocuments();
       setDocs(data.documents);
@@ -72,13 +90,25 @@ export const Documents: React.FC = () => {
     if (!file) return;
 
     const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
+    const allowedExts = ['pdf', 'jpg', 'jpeg', 'png', 'webp', 'heic', 'heif'];
+    if (!allowedExts.includes(ext)) {
+      setError('Please upload a PDF or image file.');
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setError('File is too large. Upload a document under 10 MB.');
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      return;
+    }
+
     let docType = 'Document';
     if (ext === 'pdf') {
       const nameLower = file.name.toLowerCase();
       if (nameLower.includes('lab') || nameLower.includes('blood') || nameLower.includes('test')) docType = 'Lab Result';
       else if (nameLower.includes('prescription') || nameLower.includes('rx')) docType = 'Prescription';
       else if (nameLower.includes('discharge')) docType = 'Discharge Paper';
-    } else if (['jpg', 'jpeg', 'png', 'webp', 'heic'].includes(ext)) {
+    } else if (['jpg', 'jpeg', 'png', 'webp', 'heic', 'heif'].includes(ext)) {
       docType = 'Lab Result';
     }
 
@@ -98,10 +128,13 @@ export const Documents: React.FC = () => {
     try {
       const result = await uploadDocument(file, docType);
       setDocs(prev => prev.map(d => d.id === tempId ? result.document : d));
+      setSelectedDoc(result.document);
+      setError(null);
+      setSuccess(`${file.name} uploaded successfully.`);
     } catch (err) {
       console.error('Upload failed:', err);
       setDocs(prev => prev.filter(d => d.id !== tempId));
-      setError('Upload failed. Please try again.');
+      setError(getErrorMessage(err, 'Upload failed. Please try again.'));
     } finally {
       setUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -118,7 +151,7 @@ export const Documents: React.FC = () => {
 
   const handleBrowseFiles = () => {
     if (fileInputRef.current) {
-      fileInputRef.current.accept = '.pdf,.jpg,.jpeg,.png,.webp,.heic';
+      fileInputRef.current.accept = '.pdf,.jpg,.jpeg,.png,.webp,.heic,.heif';
       fileInputRef.current.removeAttribute('capture');
       fileInputRef.current.click();
     }
@@ -132,7 +165,7 @@ export const Documents: React.FC = () => {
       window.open(data.url, '_blank', 'noopener,noreferrer');
     } catch (err) {
       console.error('Could not open document:', err);
-      setError('Could not open this document file.');
+      setError(getErrorMessage(err, 'Could not open this document file.'));
     } finally {
       setOpening(false);
     }
@@ -144,10 +177,12 @@ export const Documents: React.FC = () => {
       setSharing(true);
       await shareDocument(selectedDoc.id);
       setError(null);
+      await fetchDocs();
+      setSuccess(`${selectedDoc.name} shared with your doctor.`);
       setSelectedDoc(null);
     } catch (err) {
       console.error('Could not share document:', err);
-      setError('Could not share document with your doctor.');
+      setError(getErrorMessage(err, 'Could not share document with your doctor.'));
     } finally {
       setSharing(false);
     }
@@ -174,6 +209,8 @@ export const Documents: React.FC = () => {
           <button
             onClick={fetchDocs}
             disabled={loading}
+            aria-label="Refresh medical documents"
+            data-testid="patient-documents-refresh"
             className="p-2 rounded-full hover:bg-[#F1F5F9] transition-colors"
             title="Refresh"
           >
@@ -184,7 +221,7 @@ export const Documents: React.FC = () => {
 
       <div className="flex-1 overflow-y-auto pb-24">
         {/* Upload area */}
-        <div className="mx-4 mt-4 mb-4">
+        <div className="mx-4 mt-4 mb-4" data-saathi-target="document_upload_area">
           <div className="border-2 border-dashed border-[#CBD5E1] rounded-[14px] bg-[#F8FAFC] p-6 text-center hover:border-[#1B4FD8] hover:bg-[#EFF6FF] transition-all duration-200 group">
             {uploading ? (
               <div className="flex flex-col items-center">
@@ -200,12 +237,18 @@ export const Documents: React.FC = () => {
                 <div className="flex gap-2 justify-center">
                   <button
                     onClick={handleCameraCapture}
+                    aria-label="Take a photo of a medical document"
+                    data-saathi-target="take_photo"
+                    data-testid="patient-documents-take-photo"
                     className="flex items-center gap-1.5 px-4 py-2 border border-[#E2E8F0] rounded-[10px] bg-white text-[13px] font-medium text-[#0F1D3C] hover:border-[#1B4FD8] hover:text-[#1B4FD8] transition-colors"
                   >
                     <Camera size={14} /> Take Photo
                   </button>
                   <button
                     onClick={handleBrowseFiles}
+                    aria-label="Browse files to upload a medical document"
+                    data-saathi-target="browse_files"
+                    data-testid="patient-documents-browse-files"
                     className="flex items-center gap-1.5 px-4 py-2 border border-[#E2E8F0] rounded-[10px] bg-white text-[13px] font-medium text-[#0F1D3C] hover:border-[#1B4FD8] hover:text-[#1B4FD8] transition-colors"
                   >
                     <FolderOpen size={14} /> Browse Files
@@ -222,6 +265,14 @@ export const Documents: React.FC = () => {
             <AlertCircle size={16} className="text-[#DC2626] flex-shrink-0" />
             <p className="text-[13px] text-[#7F1D1D] flex-1">{error}</p>
             <button onClick={() => setError(null)} className="text-[#DC2626] text-[12px] font-medium">Dismiss</button>
+          </div>
+        )}
+
+        {success && (
+          <div className="mx-4 mb-4 flex items-center gap-3 bg-[#F0FDF4] border border-[#BBF7D0] rounded-[10px] px-4 py-3">
+            <CheckCircle2 size={16} className="text-[#059669] flex-shrink-0" />
+            <p className="text-[13px] text-[#166534] flex-1">{success}</p>
+            <button onClick={() => setSuccess(null)} className="text-[#047857] text-[12px] font-medium">Dismiss</button>
           </div>
         )}
 
@@ -255,16 +306,24 @@ export const Documents: React.FC = () => {
           ) : (
             docs.map(doc => {
               const typeColor = typeColors[doc.type] || { bg: '#F1F5F9', text: '#64748B' };
+              const staleProcessing = isProcessingStale(doc);
+              const canOpenDocument = doc.status !== 'processing' || staleProcessing;
               return (
-                <div
+                <button
                   key={doc.id}
-                  className="bg-white border border-[#E2E8F0] rounded-[12px] p-4 mb-2 flex items-center gap-3 cursor-pointer hover:border-[#1B4FD8] hover:shadow-md transition-all shadow-sm"
-                  onClick={() => doc.status !== 'processing' && setSelectedDoc(doc)}
+                  type="button"
+                  aria-label={`Open document ${doc.name}`}
+                  data-testid={`patient-document-card-${doc.id}`}
+                  disabled={!canOpenDocument}
+                  className={`w-full text-left bg-white border border-[#E2E8F0] rounded-[12px] p-4 mb-2 flex items-center gap-3 transition-all shadow-sm ${
+                    canOpenDocument ? 'cursor-pointer hover:border-[#1B4FD8] hover:shadow-md' : 'cursor-not-allowed opacity-80'
+                  }`}
+                  onClick={() => canOpenDocument && setSelectedDoc(doc)}
                 >
                   {/* Thumbnail */}
                   <div className="w-12 h-14 rounded-[8px] bg-[#EFF6FF] flex items-center justify-center flex-shrink-0 relative">
                     <FileText size={22} className="text-[#1B4FD8]" />
-                    {doc.status === 'processing' && (
+                    {doc.status === 'processing' && !staleProcessing && (
                       <div className="absolute inset-0 bg-white/80 rounded-[8px] flex items-center justify-center">
                         <Loader2 size={16} className="text-[#1B4FD8] animate-spin" />
                       </div>
@@ -284,10 +343,13 @@ export const Documents: React.FC = () => {
 
                   {/* Status */}
                   <div className="flex-shrink-0 flex flex-col items-end gap-1">
-                    {doc.status === 'processing' && (
+                    {doc.status === 'processing' && !staleProcessing && (
                       <span className="text-[12px] text-[#1B4FD8] flex items-center gap-1">
                         <Loader2 size={12} className="animate-spin" /> Analyzing...
                       </span>
+                    )}
+                    {staleProcessing && (
+                      <span className="text-[12px] text-[#D97706] font-medium">Analysis unavailable</span>
                     )}
                     {doc.status === 'complete' && (
                       <span className="text-[12px] text-[#1B4FD8] font-medium">View summary</span>
@@ -300,7 +362,7 @@ export const Documents: React.FC = () => {
                     )}
                     <ChevronRight size={14} className="text-[#CBD5E1]" />
                   </div>
-                </div>
+                </button>
               );
             })
           )}
@@ -331,6 +393,15 @@ export const Documents: React.FC = () => {
               >
                 {opening ? 'Opening...' : 'Preview / Download File'}
               </button>
+            )}
+
+            {isProcessingStale(selectedDoc) && (
+              <div className="bg-[#FFFBEB] border border-[#FDE68A] rounded-[12px] p-4 mb-4">
+                <p className="text-[13px] font-semibold text-[#92400E]">Analysis unavailable</p>
+                <p className="text-[12px] text-[#92400E]/80 mt-1">
+                  This document has been processing for more than 30 minutes. The file is still saved, but AI analysis did not finish.
+                </p>
+              </div>
             )}
 
             {selectedDoc.ai_summary ? (

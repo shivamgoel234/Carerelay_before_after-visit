@@ -3,7 +3,7 @@
  * All calls to the Express backend go through this file.
  * Automatically attaches Supabase JWT to every request.
  */
-import { getAuthToken } from './supabase';
+import { getAuthToken, refreshAuthToken } from './supabase';
 import type { Escalation, PreVisitSummary, Task, Visit } from '../types';
 
 const BASE_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3001';
@@ -28,12 +28,73 @@ export interface PatientDashboardResponse {
   currentVisit: Visit | null;
 }
 
+export interface PatientNotification {
+  id: string;
+  type: string;
+  title: string;
+  body: string;
+  readAt?: string;
+  createdAt: string;
+}
+
 export interface ChatHistoryMessage {
   id: string;
   role: 'user' | 'assistant' | 'emergency';
   content: string;
   created_at: string;
   visit_id?: string;
+}
+
+export type SaathiLanguage = 'english' | 'hindi' | 'hinglish' | 'marathi' | 'tamil' | 'telugu' | 'bengali';
+
+export interface SaathiSourceCard {
+  type: 'visit' | 'task' | 'document' | 'conversation' | 'app_guide' | 'vitals';
+  title: string;
+  date?: string;
+}
+
+export interface SaathiUiAction {
+  type: 'navigate' | 'highlight' | 'open_panel';
+  target: string;
+  instruction: string;
+}
+
+export interface SaathiGuideStep {
+  id: string;
+  title: string;
+  instruction: string;
+  target: string;
+}
+
+export interface SaathiMessageResponse {
+  role: 'assistant' | 'emergency';
+  answer: string;
+  speakText: string;
+  sources: SaathiSourceCard[];
+  uiActions: SaathiUiAction[];
+  guideStep?: SaathiGuideStep;
+  safetyLevel: 'normal' | 'caution' | 'urgent';
+  provider?: 'gemini' | 'fallback' | 'emergency';
+}
+
+export interface SaathiContextResponse {
+  patient: {
+    name: string;
+    doctorName: string;
+    conditions: string[];
+  };
+  counts: {
+    visits: number;
+    tasks: number;
+    documents: number;
+    recentMessages: number;
+  };
+  latestVisit: {
+    id: string;
+    date: string;
+    hasSummary: boolean;
+    hasTranscript: boolean;
+  } | null;
 }
 
 export interface DoctorTaskStats {
@@ -56,6 +117,7 @@ export interface DoctorPatientRecord {
   last_visit_id?: string | null;
   last_visit_date?: string | null;
   stats: DoctorTaskStats;
+  riskRadar?: RiskRadarSummary | null;
 }
 
 export interface DoctorDashboardKpis {
@@ -69,6 +131,76 @@ export interface DoctorDashboardResponse {
   kpis: DoctorDashboardKpis;
   patients: DoctorPatientRecord[];
   escalations: Escalation[];
+}
+
+export type TimelineSeverity = 'info' | 'success' | 'warning' | 'critical';
+export type RiskLevel = 'low' | 'medium' | 'high' | 'critical';
+
+export interface RecoveryTimelineEvent {
+  id: string;
+  type:
+    | 'visit_recorded'
+    | 'transcript_created'
+    | 'plan_drafted'
+    | 'plan_approved'
+    | 'task_created'
+    | 'task_completed'
+    | 'task_blocked'
+    | 'document_uploaded'
+    | 'document_shared'
+    | 'document_reviewed'
+    | 'vital_recorded'
+    | 'vital_abnormal'
+    | 'escalation_created'
+    | 'escalation_acknowledged'
+    | 'escalation_resolved';
+  occurredAt: string;
+  title: string;
+  description: string;
+  severity: TimelineSeverity;
+  sourceTable: string;
+  sourceId: string;
+  metadata?: Record<string, unknown>;
+}
+
+export interface RiskFactor {
+  id: string;
+  label: string;
+  description: string;
+  severity: TimelineSeverity;
+  scoreImpact: number;
+  sourceTable: string;
+  sourceId: string;
+}
+
+export interface RiskRadar {
+  patientId: string;
+  label: 'Care follow-up risk';
+  score: number;
+  level: RiskLevel;
+  generatedAt: string;
+  summary: string;
+  factors: RiskFactor[];
+  recommendedActions: string[];
+  evidence: Array<{
+    label: string;
+    sourceTable: string;
+    sourceId: string;
+    severity: TimelineSeverity;
+  }>;
+}
+
+export interface RiskRadarSummary {
+  score: number;
+  level: RiskLevel;
+  label: 'Care follow-up risk';
+  topReason: string;
+}
+
+export interface ClinicalIntelligenceResponse {
+  patientId: string;
+  recoveryTimeline: RecoveryTimelineEvent[];
+  riskRadar: RiskRadar;
 }
 
 export interface PendingDraftPatient {
@@ -233,6 +365,45 @@ async function authHeaders(): Promise<HeadersInit> {
   };
 }
 
+async function authHeadersWithToken(token: string | null): Promise<HeadersInit> {
+  return {
+    'Content-Type': 'application/json',
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  };
+}
+
+function normalizeAuthError(status: number, body: string) {
+  if (status === 401) {
+    return new Error('Session expired. Switch role or sign in again.');
+  }
+  return new Error(body || 'Request failed.');
+}
+
+async function fetchWithSaathiAuthRetry(url: string, init: RequestInit = {}) {
+  const firstToken = await getAuthToken();
+  let res = await fetch(url, {
+    ...init,
+    headers: {
+      ...(await authHeadersWithToken(firstToken)),
+      ...(init.headers ?? {}),
+    },
+  });
+
+  if (res.status !== 401) return res;
+
+  const refreshedToken = await refreshAuthToken();
+  if (!refreshedToken) return res;
+
+  res = await fetch(url, {
+    ...init,
+    headers: {
+      ...(await authHeadersWithToken(refreshedToken)),
+      ...(init.headers ?? {}),
+    },
+  });
+  return res;
+}
+
 // ── Patient APIs ─────────────────────────────────────────────────────────────
 
 export async function getPatientDashboard() {
@@ -261,6 +432,60 @@ export async function blockTask(taskId: string, reason: string) {
   });
   if (!res.ok) throw new Error(await res.text());
   return res.json();
+}
+
+export async function getPatientNotifications() {
+  const res = await fetch(`${BASE_URL}/api/patient/notifications`, {
+    headers: await authHeaders(),
+  });
+  if (!res.ok) throw new Error(await res.text());
+  return res.json() as Promise<{ notifications: PatientNotification[] }>;
+}
+
+export async function markPatientNotificationRead(notificationId: string) {
+  const res = await fetch(`${BASE_URL}/api/patient/notifications/${notificationId}/read`, {
+    method: 'POST',
+    headers: await authHeaders(),
+  });
+  if (!res.ok) throw new Error(await res.text());
+  return res.json() as Promise<{ success: boolean }>;
+}
+
+export async function markAllPatientNotificationsRead() {
+  const res = await fetch(`${BASE_URL}/api/patient/notifications/read-all`, {
+    method: 'POST',
+    headers: await authHeaders(),
+  });
+  if (!res.ok) throw new Error(await res.text());
+  return res.json() as Promise<{ success: boolean }>;
+}
+
+export async function getPatientVisitAudioUrl(visitId: string) {
+  const res = await fetch(`${BASE_URL}/api/patient/visits/${visitId}/audio-url`, {
+    headers: await authHeaders(),
+  });
+  if (!res.ok) throw new Error(await res.text());
+  return res.json() as Promise<{ url: string; expiresIn: number }>;
+}
+
+export async function sendSaathiMessage(payload: {
+  message: string;
+  language: SaathiLanguage;
+  currentTab: 'tasks' | 'visit' | 'docs' | 'ask' | 'vitals';
+  guideStepId?: string;
+}) {
+  const res = await fetchWithSaathiAuthRetry(`${BASE_URL}/api/patient/saathi/message`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw normalizeAuthError(res.status, await res.text());
+  return res.json() as Promise<SaathiMessageResponse>;
+}
+
+export async function getSaathiContext() {
+  const res = await fetchWithSaathiAuthRetry(`${BASE_URL}/api/patient/saathi/context`);
+  if (!res.ok) throw normalizeAuthError(res.status, await res.text());
+  return res.json() as Promise<SaathiContextResponse>;
 }
 
 // ── Chat APIs ────────────────────────────────────────────────────────────────
@@ -383,6 +608,14 @@ export async function getPatientDocuments(patientId: string) {
   });
   if (!res.ok) throw new Error(await res.text());
   return res.json() as Promise<{ documents: DocumentRecord[] }>;
+}
+
+export async function getPatientClinicalIntelligence(patientId: string) {
+  const res = await fetch(`${BASE_URL}/api/doctor/patients/${patientId}/clinical-intelligence`, {
+    headers: await authHeaders(),
+  });
+  if (!res.ok) throw new Error(await res.text());
+  return res.json() as Promise<ClinicalIntelligenceResponse>;
 }
 
 export async function acknowledgeEscalation(escalationId: string, note?: string) {

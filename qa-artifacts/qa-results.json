@@ -1,0 +1,102 @@
+[
+  {
+    "flow": "Patient login + dashboard load",
+    "status": "pass",
+    "detail": "Demo patient login attempted and dashboard checked."
+  },
+  {
+    "flow": "Patient task detail navigation",
+    "status": "warn",
+    "detail": "No task-like button visible."
+  },
+  {
+    "flow": "Patient Visit tab",
+    "status": "pass",
+    "detail": "Bottom navigation clicked and content checked."
+  },
+  {
+    "flow": "Patient Docs tab",
+    "status": "pass",
+    "detail": "Bottom navigation clicked and content checked."
+  },
+  {
+    "flow": "Patient Ask tab",
+    "status": "pass",
+    "detail": "Bottom navigation clicked and content checked."
+  },
+  {
+    "flow": "Patient Tasks tab",
+    "status": "pass",
+    "detail": "Bottom navigation clicked and content checked."
+  },
+  {
+    "flow": "Patient Ask chat send",
+    "status": "pass",
+    "detail": "Submitted real chat prompt; response depends on API/provider."
+  },
+  {
+    "flow": "Patient documents upload affordance",
+    "status": "pass",
+    "detail": "1 file inputs found."
+  },
+  {
+    "flow": "Patient console/request health",
+    "status": "warn",
+    "detail": "{\"logs\":[{\"type\":\"error\",\"text\":\"Failed to load resource: net::ERR_CONNECTION_REFUSED\"},{\"type\":\"error\",\"text\":\"Failed to load dashboard: TypeError: Failed to fetch\\n    at getPatientDashboard (http://127.0.0.1:5173/src/lib/api.ts:61:21)\\n    at async loadData (http://127.0.0.1:5173/src/App.tsx:127:24)\"},{\"type\":\"error\",\"text\":\"Failed to load resource: net::ERR_CONNECTION_REFUSED\"},{\"type\":\"error\",\"text\":\"Failed to load documents: TypeError: Failed to fetch\\n    at getDocuments (http://127.0.0.1:5173/src/lib/api.ts:208:21)\"},{\"type\":\"error\",\"text\":\"Failed to load resource: net::ERR_CONNECTION_REFUSED\"},{\"type\":\"error\",\"text\":\"Failed to load documents: TypeError: Failed to fetch\\n    at getDocuments (http://127.0.0.1:5173/src/lib/api.ts:208:21)\"}],\"failed\":[{\"url\":\"http://localhost:3001/api/patient/dashboard\",\"error\":\"net::ERR_CONNECTION_REFUSED\"},{\"url\":\"http://localhost:3001/api/patient/documents\",\"error\":\"net::ERR_CONNECTION_REFUSED\"},{\"url\":\"http://localhost:3001/api/patient/documents\",\"error\":\"net::ERR_CONNECTION_REFUSED\"}]}"
+  },
+  {
+    "flow": "Doctor login + dashboard load",
+    "status": "pass",
+    "detail": "Demo clinician login attempted and dashboard checked."
+  },
+  {
+    "flow": "Doctor Inbox navigation",
+    "status": "pass",
+    "detail": "Sidebar navigation clicked and content checked."
+  },
+  {
+    "flow": "Doctor Patients navigation",
+    "status": "pass",
+    "detail": "Sidebar navigation clicked and content checked."
+  },
+  {
+    "flow": "Doctor Escalations navigation",
+    "status": "pass",
+    "detail": "Sidebar navigation clicked and content checked."
+  },
+  {
+    "flow": "Doctor Templates navigation",
+    "status": "pass",
+    "detail": "Sidebar navigation clicked and content checked."
+  },
+  {
+    "flow": "Doctor Settings navigation",
+    "status": "pass",
+    "detail": "Sidebar navigation clicked and content checked."
+  },
+  {
+    "flow": "Doctor patient detail drilldown",
+    "status": "warn",
+    "detail": "No named clickable patient item found."
+  },
+  {
+    "flow": "Doctor plan review open",
+    "status": "warn",
+    "detail": "No review/open draft button available."
+  },
+  {
+    "flow": "Doctor template create affordance",
+    "status": "pass",
+    "detail": "Create/custom template control clicked."
+  },
+  {
+    "flow": "Doctor console/request health",
+    "status": "warn",
+    "detail": "{\"logs\":[{\"type\":\"error\",\"text\":\"Failed to load resource: net::ERR_CONNECTION_REFUSED\"},{\"type\":\"error\",\"text\":\"Failed to load drafts TypeError: Failed to fetch\\n    at getPendingDrafts (http://127.0.0.1:5173/src/lib/api.ts:119:21)\"},{\"type\":\"error\",\"text\":\"Failed to load resource: net::ERR_CONNECTION_REFUSED\"},{\"type\":\"error\",\"text\":\"Failed to load dashboard: TypeError: Failed to fetch\\n    at getDoctorDashboard (http://127.0.0.1:5173/src/lib/api.ts:103:21)\\n    at async loadData (http://127.0.0.1:5173/src/App.tsx:134:24)\"},{\"type\":\"error\",\"text\":\"Failed to load resource: net::ERR_CONNECTION_REFUSED\"},{\"type\":\"error\",\"text\":\"Failed to load drafts TypeError: Failed to fetch\\n    at getPendingDrafts (http://127.0.0.1:5173/src/lib/api.ts:119:21)\"},{\"type\":\"error\",\"text\":\"Failed to load resource: net::ERR_CONNECTION_REFUSED\"},{\"type\":\"error\",\"text\":\"Failed to load drafts: TypeError: Failed to fetch\\n    at getPendingDrafts (http://127.0.0.1:5173/src/lib/api.ts:119:21)\\n    at async loadDrafts (http://127.0.0.1:5173/src/screens/doctor/DoctorInbox.tsx:22:20)\"},{\"type\":\"error\",\"text\":\"Failed to load resource: net::ERR_CONNECTION_REFUSED\"},{\"type\":\"error\",\"text\":\"Failed to load drafts: TypeError: Failed to fetch\\n    at getPendingDrafts (http://127.0.0.1:5173/src/lib/api.ts:119:21)\\n    at async loadDrafts (http://127.0.0.1:5173/src/screens/doctor/DoctorInbox.tsx:22:20)\"},{\"type\":\"error\",\"text\":\"Failed to load resource: net::ERR_CONNECTION_REFUSED\"},{\"type\":\"error\",\"text\":\"Failed to load templates: TypeError: Failed to fetch\\n    at getTemplates (http://127.0.0.1:5173/src/lib/api.ts:244:21)\\n    at async load (http://127.0.0.1:5173/src/screens/doctor/TemplateLibrary.tsx:33:20)\"},{\"type\":\"error\",\"text\":\"Failed to load resource: net::ERR_CONNECTION_REFUSED\"},{\"type\":\"error\",\"text\":\"Failed to load templates: TypeError: Failed to fetch\\n    at getTemplates (http://127.0.0.1:5173/src/lib/api.ts:244:21)\\n    at async load (http://127.0.0.1:5173/src/screens/doctor/TemplateLibrary.tsx:33:20)\"},{\"type\":\"error\",\"text\":\"Failed to load resource: net::ERR_CONNECTION_REFUSED\"},{\"type\":\"error\",\"text\":\"Failed to load settings: TypeError: Failed to fetch\\n    at getMe (http://127.0.0.1:5173/src/lib/api.ts:228:21)\"},{\"type\":\"error\",\"text\":\"Failed to load resource: net::ERR_CONNECTION_REFUSED\"},{\"type\":\"error\",\"text\":\"Failed to load settings: TypeError: Failed to fetch\\n    at getMe (http://127.0.0.1:5173/src/lib/api.ts:228:21)\"},{\"type\":\"error\",\"text\":\"Failed to load resource: net::ERR_CONNECTION_REFUSED\"},{\"type\":\"error\",\"text\":\"Failed to load drafts: TypeError: Failed to fetch\\n    at getPendingDrafts (http://127.0.0.1:5173/src/lib/api.ts:119:21)\\n    at async loadDrafts (http://127.0.0.1:5173/src/screens/doctor/DoctorInbox.tsx:22:20)\"}],\"failed\":[{\"url\":\"http://localhost:3001/api/pending-drafts\",\"error\":\"net::ERR_CONNECTION_REFUSED\"},{\"url\":\"http://localhost:3001/api/doctor/dashboard\",\"error\":\"net::ERR_CONNECTION_REFUSED\"},{\"url\":\"http://localhost:3001/api/pending-drafts\",\"error\":\"net::ERR_CONNECTION_REFUSED\"},{\"url\":\"http://localhost:3001/api/pending-drafts\",\"error\":\"net::ERR_CONNECTION_REFUSED\"},{\"url\":\"http://localhost:3001/api/pending-drafts\",\"error\":\"net::ERR_CONNECTION_REFUSED\"},{\"url\":\"http://localhost:3001/api/doctor/templates\",\"error\":\"net::ERR_CONNECTION_REFUSED\"},{\"url\":\"http://localhost:3001/api/doctor/templates\",\"error\":\"net::ERR_CONNECTION_REFUSED\"},{\"url\":\"http://localhost:3001/api/me\",\"error\":\"net::ERR_CONNECTION_REFUSED\"},{\"url\":\"http://localhost:3001/api/me\",\"error\":\"net::ERR_CONNECTION_REFUSED\"},{\"url\":\"http://localhost:3001/api/pending-drafts\",\"error\":\"net::ERR_CONNECTION_REFUSED\"},{\"url\":\"http://localhost:3001/api/pending-drafts\",\"error\":\"net::ERR_CONNECTION_REFUSED\"},{\"url\":\"http://localhost:3001/api/doctor/templates\",\"error\":\"net::ERR_CONNECTION_REFUSED\"},{\"url\":\"http://localhost:3001/api/doctor/templates\",\"error\":\"net::ERR_CONNECTION_REFUSED\"}]}"
+  },
+  {
+    "flow": "Mobile patient viewport overflow",
+    "status": "pass",
+    "detail": "{\"sw\":390,\"iw\":390}"
+  }
+]

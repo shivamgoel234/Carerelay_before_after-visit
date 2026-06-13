@@ -46,6 +46,12 @@ export interface Visit {
   specialty: string;
   specialty_label?: string;
   duration: string;
+  audioUrl?: string;
+  hasRecording?: boolean;
+  transcript?: string;
+  conversation?: { speaker: string; content: string }[];
+  summaryHighlights?: string[];
+  nextSteps?: { id: string; title: string; dueDate: string; priority: Priority }[];
   summary: string;
   diagnoses: { term: string; explanation: string; isNew: boolean }[];
   medications: { name: string; dose: string; frequency: string; isNew: boolean; note: string }[];

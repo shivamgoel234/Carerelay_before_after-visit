@@ -1,5 +1,5 @@
 import React from 'react';
-import { LayoutDashboard, Inbox, Users, AlertTriangle, Library, Settings, HelpCircle, Stethoscope } from 'lucide-react';
+import { LayoutDashboard, Inbox, Users, AlertTriangle, Library, Settings, HelpCircle, Stethoscope, LogOut, Repeat2 } from 'lucide-react';
 import { cn } from '../../utils/cn';
 import { Avatar } from '../shared/Avatar';
 import { CountBadge } from '../shared/Badge';
@@ -11,6 +11,8 @@ interface DoctorSidebarProps {
   onTabChange: (tab: DoctorTab) => void;
   pendingCount: number;
   escalationCount: number;
+  onSwitchRole: () => void;
+  onSignOut: () => void;
 }
 
 const navItems: { id: DoctorTab; label: string; Icon: React.FC<{ size?: number }> }[] = [
@@ -22,7 +24,7 @@ const navItems: { id: DoctorTab; label: string; Icon: React.FC<{ size?: number }
   { id: 'settings', label: 'Settings', Icon: Settings },
 ];
 
-export const DoctorSidebar: React.FC<DoctorSidebarProps> = ({ activeTab, onTabChange, pendingCount, escalationCount }) => {
+export const DoctorSidebar: React.FC<DoctorSidebarProps> = ({ activeTab, onTabChange, pendingCount, escalationCount, onSwitchRole, onSignOut }) => {
   return (
     <div className="w-60 flex-shrink-0 bg-white border-r border-[#E2E8F0] flex flex-col h-full">
       {/* Logo */}
@@ -76,6 +78,20 @@ export const DoctorSidebar: React.FC<DoctorSidebarProps> = ({ activeTab, onTabCh
             <p className="text-[11px] text-[#64748B]">Internal Medicine</p>
           </div>
           <Settings size={15} className="text-[#94A3B8] cursor-pointer hover:text-[#64748B]" />
+        </div>
+        <div className="mt-3 grid grid-cols-2 gap-2">
+          <button
+            onClick={onSwitchRole}
+            className="flex items-center justify-center gap-1.5 rounded-[8px] border border-[#DBEAFE] bg-[#EFF6FF] px-2 py-1.5 text-[11px] font-semibold text-[#1B4FD8] hover:bg-[#DBEAFE] transition-colors"
+          >
+            <Repeat2 size={12} /> Switch
+          </button>
+          <button
+            onClick={onSignOut}
+            className="flex items-center justify-center gap-1.5 rounded-[8px] border border-[#E2E8F0] bg-white px-2 py-1.5 text-[11px] font-semibold text-[#64748B] hover:bg-[#F8FAFC] transition-colors"
+          >
+            <LogOut size={12} /> Sign out
+          </button>
         </div>
       </div>
     </div>

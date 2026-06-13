@@ -1,4 +1,5 @@
 import { Router, Response } from 'express';
+import { v4 as uuidv4 } from 'uuid';
 import { AuthRequest, authenticate, requireDoctor, getDoctorId } from '../middleware/auth';
 import { supabase } from '../lib/supabase';
 
@@ -43,39 +44,58 @@ router.post('/approve-plan', authenticate, requireDoctor, async (req: AuthReques
     // Apply doctor edits to individual tasks (title tweaks, priority changes, notes)
     if (edits && typeof edits === 'object') {
       for (const [taskId, changes] of Object.entries(edits)) {
-        await supabase.from('tasks').update(changes as object).eq('id', taskId).eq('visit_id', visit_id);
+        const { error } = await supabase
+          .from('tasks')
+          .update(changes as object)
+          .eq('id', taskId)
+          .eq('visit_id', visit_id);
+        if (error) throw error;
       }
     }
 
     // Approve tasks — these become visible to the patient
     if (approved_task_ids.length > 0) {
-      await supabase
+      const { error } = await supabase
         .from('tasks')
         .update({ status: 'pending' })
         .in('id', approved_task_ids)
         .eq('visit_id', visit_id);
+      if (error) throw error;
     }
 
     // Reject tasks — hidden from patient
     if (rejected_task_ids && rejected_task_ids.length > 0) {
-      await supabase
+      const { error } = await supabase
         .from('tasks')
         .update({ status: 'rejected' })
         .in('id', rejected_task_ids)
         .eq('visit_id', visit_id);
+      if (error) throw error;
     }
 
     // Mark visit as approved
-    await supabase
+    const { error: visitUpdateError } = await supabase
       .from('visits')
       .update({ status: 'approved' })
       .eq('id', visit_id);
+    if (visitUpdateError) throw visitUpdateError;
 
     // Update patient's last_visit_id
-    await supabase
+    const { error: patientUpdateError } = await supabase
       .from('patients')
       .update({ last_visit_id: visit_id })
       .eq('id', visit.patient_id);
+    if (patientUpdateError) throw patientUpdateError;
+
+    await safeInsert('notification_events', {
+      id: uuidv4(),
+      patient_id: visit.patient_id,
+      doctor_id: doctorId,
+      type: 'care_plan_approved',
+      title: 'New care plan ready',
+      body: `${approved_task_ids.length} task${approved_task_ids.length === 1 ? '' : 's'} from your visit are ready to review.`,
+      created_at: new Date().toISOString(),
+    });
 
     res.json({
       success: true,
@@ -147,6 +167,14 @@ function getTimeAgo(dateStr: string): string {
   const hours = Math.floor(mins / 60);
   if (hours < 24) return `${hours}h ago`;
   return `${Math.floor(hours / 24)}d ago`;
+}
+
+async function safeInsert(table: string, row: Record<string, unknown>) {
+  try {
+    await supabase.from(table).insert(row);
+  } catch (err) {
+    console.warn(`[${table}] Optional insert skipped:`, err);
+  }
 }
 
 export { router as planRouter };

@@ -3,7 +3,7 @@ import { Search, TrendingUp, AlertTriangle, ChevronUp, ChevronDown, MoreVertical
 import { Avatar } from '../../components/shared/Avatar';
 import { LinearProgress } from '../../components/shared/ProgressRing';
 import { cn } from '../../utils/cn';
-import type { DoctorPatientRecord } from '../../lib/api';
+import type { DoctorPatientRecord, RiskLevel } from '../../lib/api';
 
 
 
@@ -14,6 +14,18 @@ interface PatientPortfolioProps {
 
 type SortKey = 'name' | 'risk' | 'overdue' | 'lastActivity';
 type SortDir = 'asc' | 'desc';
+type DisplayRisk = {
+  level: RiskLevel;
+  score: number | null;
+  sortScore: number;
+  source: 'computed' | 'profile';
+};
+
+const profileRiskSortScore: Record<DoctorPatientRecord['risk_level'], number> = {
+  low: 14,
+  medium: 36,
+  high: 62,
+};
 
 export const PatientPortfolio: React.FC<PatientPortfolioProps> = ({ onSelectPatient, patients = [] }) => {
   const [search, setSearch] = useState('');
@@ -21,19 +33,37 @@ export const PatientPortfolio: React.FC<PatientPortfolioProps> = ({ onSelectPati
   const [sortKey, setSortKey] = useState<SortKey>('risk');
   const [sortDir, setSortDir] = useState<SortDir>('desc');
 
-  const riskOrder = { high: 0, medium: 1, low: 2 };
+  const computedRisk = (patient: DoctorPatientRecord): DisplayRisk => {
+    if (patient.riskRadar) {
+      return {
+        level: patient.riskRadar.level,
+        score: patient.riskRadar.score,
+        sortScore: patient.riskRadar.score,
+        source: 'computed',
+      };
+    }
+
+    const profileLevel = patient.risk_level ?? 'low';
+    return {
+      level: profileLevel,
+      score: null,
+      sortScore: profileRiskSortScore[profileLevel],
+      source: 'profile',
+    };
+  };
 
   const filtered = patients
     .filter(p => p.name.toLowerCase().includes(search.toLowerCase()))
     .filter(p => {
-      if (filter === 'attention') return p.stats?.overdue > 0;
-      if (filter === 'escalated') return p.risk_level === 'high';
+      const risk = computedRisk(p);
+      if (filter === 'attention') return p.stats?.overdue > 0 || risk.sortScore >= 50;
+      if (filter === 'escalated') return risk.level === 'critical' || risk.level === 'high';
       return true;
     })
     .sort((a, b) => {
       if (sortKey === 'risk') {
-        const diff = riskOrder[a.risk_level as keyof typeof riskOrder] - riskOrder[b.risk_level as keyof typeof riskOrder];
-        return sortDir === 'asc' ? -diff : diff;
+        const diff = computedRisk(a).sortScore - computedRisk(b).sortScore;
+        return sortDir === 'asc' ? diff : -diff;
       }
       if (sortKey === 'overdue') {
         const diff = (a.stats?.overdue || 0) - (b.stats?.overdue || 0);
@@ -53,7 +83,10 @@ export const PatientPortfolio: React.FC<PatientPortfolioProps> = ({ onSelectPati
       )
     : 0;
   const criticalOverdue = patients.reduce((sum, p) => sum + (p.stats?.overdue ?? 0), 0);
-  const highRiskCount = patients.filter(p => p.risk_level === 'high').length;
+  const highRiskCount = patients.filter(p => {
+    const risk = computedRisk(p);
+    return risk.level === 'critical' || risk.level === 'high';
+  }).length;
 
   const summaryStats = [
     { label: 'Avg Compliance', value: `${avgCompliance}%`, Icon: TrendingUp, color: '#059669' },
@@ -76,7 +109,7 @@ export const PatientPortfolio: React.FC<PatientPortfolioProps> = ({ onSelectPati
           <p className="text-[14px] text-[#64748B] mt-0.5">
             {patients.length} active patients ·{' '}
             <span className="text-[#DC2626] font-medium">
-              {patients.filter(p => p.stats?.overdue > 2).length} need attention
+              {patients.filter(p => (p.stats?.overdue ?? 0) > 2 || computedRisk(p).sortScore >= 50).length} need attention
             </span>
           </p>
         </div>
@@ -164,7 +197,8 @@ export const PatientPortfolio: React.FC<PatientPortfolioProps> = ({ onSelectPati
         {filtered.map(patient => {
           const stats = patient.stats || { completed: 0, total: 0, overdue: 0 };
           const progress = stats.total > 0 ? Math.round((stats.completed / stats.total) * 100) : 0;
-          const isHighRisk = patient.risk_level === 'high';
+          const risk = computedRisk(patient);
+          const isHighRisk = risk.level === 'critical' || risk.level === 'high';
           const needsAttention = stats.overdue > 0;
           const isInactive = false; // Mocked for now
 
@@ -225,16 +259,19 @@ export const PatientPortfolio: React.FC<PatientPortfolioProps> = ({ onSelectPati
               <div className="flex items-center gap-1.5">
                 <span
                   className="inline-flex h-2 w-2 rounded-full"
-                  style={{ backgroundColor: patient.risk_level === 'high' ? '#DC2626' : patient.risk_level === 'medium' ? '#D97706' : '#059669' }}
+                  style={{ backgroundColor: risk.level === 'critical' || risk.level === 'high' ? '#DC2626' : risk.level === 'medium' ? '#D97706' : '#059669' }}
                 />
-                <span
-                  className={cn(
-                    'text-[12px] font-semibold capitalize',
-                    patient.risk_level === 'high' ? 'text-[#DC2626]' : patient.risk_level === 'medium' ? 'text-[#D97706]' : 'text-[#059669]'
-                  )}
-                >
-                  {patient.risk_level || 'low'}
-                </span>
+                <div>
+                  <span
+                    className={cn(
+                      'text-[12px] font-semibold capitalize',
+                      risk.level === 'critical' || risk.level === 'high' ? 'text-[#DC2626]' : risk.level === 'medium' ? 'text-[#D97706]' : 'text-[#059669]'
+                    )}
+                  >
+                    {risk.level}
+                  </span>
+                  <p className="text-[10px] text-[#64748B]">{risk.source === 'computed' ? `${risk.score}/100` : 'Profile'}</p>
+                </div>
               </div>
 
               {/* Actions */}

@@ -104,6 +104,9 @@ export const DoctorDashboard: React.FC<DoctorDashboardProps> = ({ onNavigate, es
           {apiPatients.slice(0, 5).map(patient => {
             const stats = patient.stats || { completed: 0, total: 1, overdue: 0 };
             const progress = Math.round((stats.completed / Math.max(stats.total, 1)) * 100);
+            const riskLevel = patient.riskRadar?.level ?? patient.risk_level;
+            const riskColor = riskLevel === 'critical' || riskLevel === 'high' ? '#DC2626' : riskLevel === 'medium' ? '#D97706' : '#059669';
+            const riskLabel = patient.riskRadar ? String(patient.riskRadar.score) : `${riskLevel} profile`;
             return (
               <div key={patient.id} className="flex items-center gap-3 px-5 py-3.5 border-b border-[#F1F5F9] hover:bg-[#F8FAFC] cursor-pointer transition-colors">
                 <Avatar initials={patient.avatar || 'PT'} size={32} />
@@ -114,6 +117,13 @@ export const DoctorDashboard: React.FC<DoctorDashboardProps> = ({ onNavigate, es
                   </div>
                   <LinearProgress progress={progress} color="#1B4FD8" trackColor="#E2E8F0" height={4} />
                 </div>
+                <span
+                  className="text-[11px] font-bold px-1.5 py-0.5 rounded-full"
+                  style={{ color: riskColor, backgroundColor: `${riskColor}18` }}
+                  title={patient.riskRadar?.topReason ?? 'Profile risk fallback'}
+                >
+                  {riskLabel}
+                </span>
                 {stats.overdue > 0 && (
                   <span className="text-[11px] font-bold text-[#DC2626] bg-[#FEF2F2] px-1.5 py-0.5 rounded-full">{stats.overdue} OD</span>
                 )}

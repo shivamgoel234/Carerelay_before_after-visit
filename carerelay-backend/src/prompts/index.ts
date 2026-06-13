@@ -32,7 +32,7 @@ INSTRUCTIONS:
 
 OUTPUT FORMAT — return a JSON object exactly like this:
 {
-  "summary": "2-3 sentence plain-English summary of the consultation",
+  "summary": "4-6 sentence plain-English summary of the consultation. Include the reason for visit, what the doctor explained, important findings, medication or test decisions, warning signs, and what the patient should focus on next.",
   "diagnoses": [
     {
       "term": "Medical term",

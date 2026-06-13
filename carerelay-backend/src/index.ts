@@ -12,6 +12,7 @@ import { planRouter } from './routes/plan';
 import { patientRouter } from './routes/patient';
 import { doctorRouter } from './routes/doctor';
 import { documentsRouter } from './routes/documents';
+import { saathiRouter } from './routes/saathi';
 import { coreRouter } from './routes/core';
 import { apiRouter as vitalScanRouter } from './vitalscan/routes/index.js';
 import { attachRequestMeta as attachVitalScanRequestMeta } from './vitalscan/utils/response.js';
@@ -72,12 +73,22 @@ export function createApp() {
     });
   });
 
+  app.get('/', (_req, res) => {
+    res.json({
+      status: 'ok',
+      service: 'CareRelay Backend API',
+      health: '/health',
+      frontend: FRONTEND_URL,
+    });
+  });
+
   app.use('/api', transcribeRouter);
   app.use('/api', chatRouter);
   app.use('/api', planRouter);
   app.use('/api', coreRouter);
   app.use('/api/patient', patientRouter);
   app.use('/api/patient', documentsRouter);
+  app.use('/api/patient/saathi', saathiRouter);
   app.use('/api/doctor', doctorRouter);
 
   app.use('/api/v1', attachVitalScanRequestMeta, vitalScanLimiter, vitalScanRouter);

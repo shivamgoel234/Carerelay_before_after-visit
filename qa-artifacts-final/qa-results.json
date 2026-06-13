@@ -1,0 +1,107 @@
+[
+  {
+    "flow": "Patient dashboard API load",
+    "status": "pass",
+    "detail": "\n    Good evening, Carlos Mendoza 👋Saturday, 30 May 20263Today's Tasks5 of 5 complete0 remaining today100%COMPLETED (5)🏃Walk 30 minutes — moderate pace📅 DailyHIGH DailyGo for a brisk 30-minute walk daily. Can be split into two 15-minute sessions.✓ Completed 11:24💊Take Metformin 1000mg after breakfast📅 DailyURGENT DailyTake your new increased dose of Metformin every morning after eating to help manage blood sugar levels.✓ Completed 11:24📊Check blood pressure every morning📅 DailyHIGH DailyMeasure and record your blood pressure each morning before eating or taking medications.✓ Completed 1"
+  },
+  {
+    "flow": "Patient actionable task controls",
+    "status": "warn",
+    "detail": "0 task-like button(s)"
+  },
+  {
+    "flow": "Patient Visit tab",
+    "status": "pass",
+    "detail": "\n    Your VisitConsultation recap & planDRDr. Priya SharmaInternal Medicine · 19 May 2026⏱ 14 minutes● Active Plan0:00 / 14 minutesVISIT SUMMARYFollow-up for Type 2 Diabetes and Hypertension. Patient reports fatigue. HbA1c at 8.2%. Blood pressure elevated at 148/92. Medication compliance is inconsistent. Lifestyle modifications discussed.Diagnoses DiscussedLearn more →Learn more →Medications💊Metformin EXISTINGTests Ordered🧪HbA1c🧪Lipid PanelTasksVisitDocsAskVitals\n    \n  \n\n"
+  },
+  {
+    "flow": "Patient Docs tab",
+    "status": "pass",
+    "detail": "\n    DocumentsUpload & track your medical documentsUpload a documentPrescriptions · Lab results · Discharge papers · Referral letters Take Photo Browse FilesYOUR DOCUMENTS (1)9b3715df-fd0b-4a94-a47c-34dd20424afd.pdfDocumentUploaded today Analyzing...TasksVisitDocsAskVitals\n    \n  \n\n"
+  },
+  {
+    "flow": "Patient Ask tab",
+    "status": "pass",
+    "detail": "\n    PSAsk about your visitPowered by your visit · 10 May 2026📖 Answering from your visit with Dr. Sharma · 10 MayAbout my medications12:50Based on your visit on 10 May...Metformin Always confirm with Dr. Priya Sharma.Always confirm with Dr. Sharma.12:50When is my next lab?12:54Based on your visit on 10 May...Book HbA1c blood test — 3 months (completed) Always confirm with Dr. Priya Sharma.Always confirm with Dr. Sharma.12:54What should I do next?12:55Based on your visit on 10 May...I do not se"
+  },
+  {
+    "flow": "Patient Vitals tab",
+    "status": "pass",
+    "detail": "\n    VitalScan AI requires JavaScript to run.\n    \n      \n        \n          \n            \n              \n                \n                \n              \n            \n            \n            \n            \n          \n        \n        VitalScan AI\n        Your Health. Understood.\n        \n        Powered by calm AI\n      \n    \n\n    \n    \n      \n    \n      \n        Good morning, AlexSaturday, 30 May 2026\n        AJ\n      \n      \n        \n    \n      \n      \n      88\n      /100\n    \n        \n      "
+  },
+  {
+    "flow": "Patient Tasks tab",
+    "status": "fail",
+    "detail": "button not found"
+  },
+  {
+    "flow": "Patient chat response",
+    "status": "fail",
+    "detail": "No chat input"
+  },
+  {
+    "flow": "Patient console/network",
+    "status": "warn",
+    "detail": "{\"logs\":[{\"type\":\"error\",\"text\":\"Each child in a list should have a unique \\\"key\\\" prop.%s%s See https://react.dev/link/warning-keys for more information. \\n\\nCheck the render method of `div`.  It was passed a child from VisitBrief.\"}],\"failed\":[],\"responses\":[]}"
+  },
+  {
+    "flow": "Doctor dashboard API load",
+    "status": "pass",
+    "detail": "\n    CareRelayDoctor PortalDashboardInboxPatientsEscalationsTemplatesSettings Help & docsPSDr. Priya SharmaInternal Medicinedashboard+ New PlanGood morning, Dr. Sharma 👋Here's your overview for today100%Average Compliance1Active Patients0Open Escalations0Pending ReviewPending ReviewGo to InboxAll reviews done!Patient ComplianceAll patientsCMCarlos Mendoza100%Open EscalationsView allQuick Actions📋Review Plans👥View Patients🚨Escalations📁Templates\n    \n  \n\n"
+  },
+  {
+    "flow": "Doctor Inbox",
+    "status": "pass",
+    "detail": "\n    CareRelayDoctor PortalDashboardInboxPatientsEscalationsTemplatesSettings Help & docsPSDr. Priya SharmaInternal Medicineinbox+ New PlanInbox0 plan drafts awaiting your review Record doctor conversationCapture the visit, transcribe it, and generate a care-plan draft for review.00:00ReadyCarlos MendozaStart Recording Upload audioPending Review0Total Tasks0Urgent (P0)0Avg Confidence—All caught up!New plan drafts will appear here\n    \n  \n\n"
+  },
+  {
+    "flow": "Doctor Patients",
+    "status": "pass",
+    "detail": "\n    CareRelayDoctor PortalDashboardInboxPatientsEscalationsTemplatesSettings Help & docsPSDr. Priya SharmaInternal Medicinepatients+ New PlanPatients1 active patients · 0 need attention100%Avg Compliance0Overdue Tasks1High Risk1Total PatientsAll PatientsNeeds AttentionHigh RiskPatientConditionsLast VisitPlan ProgressOverdueLast ActiveRiskActionsCMCarlos MendozaAge 54Type 2 DiabetesHypertensionNo recent visit5/5 · 100%✓ 0Active todayhigh\n    \n  \n\n"
+  },
+  {
+    "flow": "Doctor Escalations",
+    "status": "pass",
+    "detail": "\n    CareRelayDoctor PortalDashboardInboxPatientsEscalationsTemplatesSettings Help & docsPSDr. Priya SharmaInternal Medicineescalations+ New PlanEscalations0 critical · 0 openAll (0)Critical (0)High (0)Acknowledged (0)No escalations hereAll patient flags have been addressed\n    \n  \n\n"
+  },
+  {
+    "flow": "Doctor Templates",
+    "status": "pass",
+    "detail": "\n    CareRelayDoctor PortalDashboardInboxPatientsEscalationsTemplatesSettings Help & docsPSDr. Priya SharmaInternal Medicinetemplates+ New PlanTemplate LibraryBackend-backed care plan packs for common conditionsRefreshCustom PackType 2 Diabetes - Initial DiagnosisInitial diabetes follow-up tasks covering medication, labs, screening, and lifestyle.Endocrinology10 tasksHypertension - Initial DiagnosisBlood pressure medication, home monitoring, safety warnings, and baseline testing.Cardiology6 tasksPost-Stent / CADCardiac medication adherence, rehab, symptom warnings, and follow-up labs.Cardiology5 tasksAsthma - Acute EpisodeInhaler use, symptom monitoring, triggers, and urgent warning signs.Re"
+  },
+  {
+    "flow": "Doctor Settings",
+    "status": "pass",
+    "detail": "\n    CareRelayDoctor PortalDashboardInboxPatientsEscalationsTemplatesSettings Help & docsPSDr. Priya SharmaInternal Medicinesettings+ New PlanSettingsProfile and care-team preferencesDoctor ProfileUsed across patient plans, chat context, and visit summaries.Display nameSpecialtyAvatar URLSave Settings\n    \n  \n\n"
+  },
+  {
+    "flow": "Doctor patient drilldown available",
+    "status": "pass",
+    "detail": "3 clickable patient-like items"
+  },
+  {
+    "flow": "Doctor patient detail load",
+    "status": "pass",
+    "detail": "\n    CareRelayDoctor PortalDashboardInboxPatientsEscalationsTemplatesSettings Help & docsPSDr. Priya SharmaInternal Medicinepatients+ New PlanPatients1 active patients · 0 need attention100%Avg Compliance0Overdue Tasks1High Risk1Total PatientsAll PatientsNeeds AttentionHigh RiskPatientConditionsLast VisitPlan ProgressOverdueLast ActiveRiskActionsCMCarlos MendozaAge 54Type 2 DiabetesHypertensionNo recent visit5/5 · 100%✓ 0Active todayhigh\n    \n  \n\n"
+  },
+  {
+    "flow": "Doctor recording/upload controls",
+    "status": "pass",
+    "detail": "Recording or upload control visible"
+  },
+  {
+    "flow": "Doctor plan review",
+    "status": "warn",
+    "detail": "No draft available in current data"
+  },
+  {
+    "flow": "Doctor console/network",
+    "status": "pass",
+    "detail": "{\"logs\":[],\"failed\":[],\"responses\":[]}"
+  },
+  {
+    "flow": "Mobile patient layout",
+    "status": "pass",
+    "detail": "{\"sw\":390,\"iw\":390,\"sh\":844,\"ih\":844}"
+  }
+]
